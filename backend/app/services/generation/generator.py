@@ -186,6 +186,11 @@ class QuestionGenerator:
         self._embedding_cache: OrderedDict[str, tuple[float, list[float]]] = OrderedDict()
         self._embedding_tasks: dict[str, asyncio.Task[Optional[list[float]]]] = {}
         self._embedding_lock = asyncio.Lock()
+        # Circuit-breaker: set True when a provider returns a permanent error (401/403)
+        # so subsequent questions in the same batch skip that provider immediately.
+        self._portkey_dead = False
+        self._azure_dead = False
+        self._anthropic_dead = False
 
     def _get_openai_client(self) -> AsyncAzureOpenAI:
         if not self._openai_client:
@@ -291,25 +296,43 @@ class QuestionGenerator:
         )
         return resp.content[0].text
 
+    @staticmethod
+    def _is_auth_error(exc: Exception) -> bool:
+        """Return True for 401/403 responses — permanent auth failures, not transient."""
+        msg = str(exc).lower()
+        return "401" in msg or "403" in msg or "unauthorized" in msg or "invalid api key" in msg or "authentication" in msg
+
     async def _llm_generate(self, system: str, user: str) -> str:
         """Try providers in priority order based on configuration."""
-        if settings.PORTKEY_API_KEY and settings.PORTKEY_BASE_URL:
+        if settings.PORTKEY_API_KEY and settings.PORTKEY_BASE_URL and not self._portkey_dead:
             try:
                 return await self.generate_with_portkey(system, user)
             except Exception as e:
-                logger.warning("Portkey generation failed: %s, trying next provider", e)
+                if self._is_auth_error(e):
+                    logger.warning("Portkey auth failure — disabling for this session: %s", e)
+                    self._portkey_dead = True
+                else:
+                    logger.warning("Portkey generation failed: %s, trying next provider", e)
 
-        try:
-            if settings.AZURE_OPENAI_KEY and settings.AZURE_OPENAI_ENDPOINT:
+        if settings.AZURE_OPENAI_KEY and settings.AZURE_OPENAI_ENDPOINT and not self._azure_dead:
+            try:
                 return await self.generate_with_openai(system, user)
-        except Exception as e:
-            logger.warning("OpenAI generation failed: %s, trying Anthropic", e)
+            except Exception as e:
+                if self._is_auth_error(e):
+                    logger.warning("Azure OpenAI auth failure — disabling for this session: %s", e)
+                    self._azure_dead = True
+                else:
+                    logger.warning("Azure OpenAI generation failed: %s, trying Anthropic", e)
 
-        try:
-            if settings.ANTHROPIC_API_KEY:
+        if settings.ANTHROPIC_API_KEY and not self._anthropic_dead:
+            try:
                 return await self.generate_with_anthropic(system, user)
-        except Exception as e:
-            logger.warning("Anthropic generation failed: %s", e)
+            except Exception as e:
+                if self._is_auth_error(e):
+                    logger.warning("Anthropic auth failure — disabling for this session: %s", e)
+                    self._anthropic_dead = True
+                else:
+                    logger.warning("Anthropic generation failed: %s", e)
 
         raise RuntimeError("Question generation failed because all configured LLM providers were unavailable")
 
@@ -555,9 +578,7 @@ class QuestionGenerator:
             errors = [r for r in results if isinstance(r, Exception)]
             if errors:
                 logger.error("Question generation infrastructure failed: %s", errors[0])
-                raise RuntimeError(
-                    "Question generation failed. Check RAG and LLM provider availability."
-                ) from errors[0]
+                raise errors[0]
 
             attempts += batch
             for r in results:

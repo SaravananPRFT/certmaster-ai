@@ -131,11 +131,11 @@ async def create_session(
         )
         try:
             questions = await generator.generate_batch(gen_request)
-        except (RuntimeError, ValueError) as exc:
-            raise HTTPException(
-                status_code=503,
-                detail=str(exc) or "Question generation failed — check LLM provider configuration.",
-            ) from exc
+        except HTTPException:
+            raise
+        except Exception as exc:
+            detail = str(exc) or "Question generation failed — check LLM provider configuration."
+            raise HTTPException(status_code=503, detail=detail) from exc
 
         if not questions:
             raise HTTPException(status_code=422, detail="Could not generate questions for this session")

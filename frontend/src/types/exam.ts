@@ -22,6 +22,7 @@ export interface ExamBlueprint {
   domains: Domain[];
   allowedQuestionTypes?: string[];
   provider?: string;
+  examCost?: number;
 }
 
 export interface Domain {

@@ -27,7 +27,6 @@ _SOURCE_SITEMAPS = {
     "github": ("https://docs.github.com/sitemap.xml", "docs.github.com"),
     "aws": ("https://docs.aws.amazon.com/sitemap.xml", "docs.aws.amazon.com"),
     "google": ("https://cloud.google.com/sitemap.xml", "cloud.google.com"),
-    "anthropic": ("https://docs.anthropic.com/sitemap.xml", "docs.anthropic.com"),
     "cncf": ("https://kubernetes.io/sitemap.xml", "kubernetes.io"),
     "hashicorp": ("https://developer.hashicorp.com/sitemap.xml", "developer.hashicorp.com"),
 }
@@ -134,14 +133,16 @@ def _source_keywords(code: str, name: str) -> list[str]:
     return list(dict.fromkeys([code.casefold(), *keywords]))
 
 
-def _allowed_url(url: str, host: str) -> bool:
+def _allowed_url(url: str, host: str | None) -> bool:
     parsed = urlparse(url)
-    return parsed.scheme == "https" and (
-        parsed.hostname == host or (parsed.hostname or "").endswith(f".{host}")
-    )
+    if parsed.scheme != "https":
+        return False
+    if host is None:
+        return True  # manual URL — no publisher restriction
+    return parsed.hostname == host or (parsed.hostname or "").endswith(f".{host}")
 
 
-def _get_official_page(url: str, host: str, timeout: tuple[int, int]) -> requests.Response:
+def _get_official_page(url: str, host: str | None, timeout: tuple[int, int]) -> requests.Response:
     current_url = url
     for _ in range(6):
         if not _allowed_url(current_url, host):

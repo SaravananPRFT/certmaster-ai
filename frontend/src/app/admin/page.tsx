@@ -74,7 +74,16 @@ export default function AdminPage() {
   const [rejectingId, setRejectingId] = useState<number | null>(null);
   const [rejectNotes, setRejectNotes] = useState("");
 
-  const [blueprintModal, setBlueprintModal] = useState<{ code: string; domains: { name: string; weight: number; objectives: string[] }[] } | null>(null);
+  const [blueprintModal, setBlueprintModal] = useState<{
+    code: string;
+    examName: string;
+    totalQuestions: number;
+    durationMinutes: number;
+    passingScore: number;
+    examCost: number;
+    allowedQuestionTypes: string[];
+    domains: { name: string; weight: number; objectives: string[] }[];
+  } | null>(null);
   const [generatingBlueprint, setGeneratingBlueprint] = useState(false);
   const [savingBlueprint, setSavingBlueprint] = useState(false);
   const [blueprintError, setBlueprintError] = useState<string | null>(null);
@@ -208,9 +217,28 @@ export default function AdminPage() {
     }
   };
 
-  const handleOpenBlueprintModal = (code: string) => {
-    setBlueprintModal({ code, domains: [] });
+  const handleOpenBlueprintModal = async (code: string) => {
     setBlueprintError(null);
+    // Pre-populate with current blueprint if it exists
+    try {
+      const existing = await examApi.getBlueprint(code);
+      setBlueprintModal({
+        code,
+        examName: existing.examName ?? "",
+        totalQuestions: existing.totalQuestions ?? 40,
+        durationMinutes: existing.durationMinutes ?? 100,
+        passingScore: existing.passingScore ?? 700,
+        examCost: (existing as { examCost?: number }).examCost ?? 0,
+        allowedQuestionTypes: existing.allowedQuestionTypes ?? [],
+        domains: (existing.domains ?? []).map(d => ({
+          name: d.name,
+          weight: d.weight,
+          objectives: d.objectives ?? [],
+        })),
+      });
+    } catch {
+      setBlueprintModal({ code, examName: "", totalQuestions: 40, durationMinutes: 100, passingScore: 700, examCost: 0, allowedQuestionTypes: [], domains: [] });
+    }
   };
 
   const handleGenerateBlueprint = async () => {
@@ -219,7 +247,13 @@ export default function AdminPage() {
     setBlueprintError(null);
     try {
       const data = await certificationApi.adminGenerateBlueprint(blueprintModal.code);
-      setBlueprintModal((prev) => prev ? { ...prev, domains: data.domains } : prev);
+      setBlueprintModal((prev) => prev ? {
+        ...prev,
+        domains: data.domains,
+        ...(data.totalQuestions ? { totalQuestions: data.totalQuestions } : {}),
+        ...(data.durationMinutes ? { durationMinutes: data.durationMinutes } : {}),
+        ...(data.passingScore ? { passingScore: data.passingScore } : {}),
+      } : prev);
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
       setBlueprintError(msg ?? "Failed to generate blueprint. Check LLM config.");
@@ -251,7 +285,15 @@ export default function AdminPage() {
     setSavingBlueprint(true);
     setBlueprintError(null);
     try {
-      await certificationApi.adminSetBlueprint(blueprintModal.code, blueprintModal.domains);
+      await certificationApi.adminSetBlueprint(blueprintModal.code, {
+        domains: blueprintModal.domains,
+        examName: blueprintModal.examName,
+        totalQuestions: blueprintModal.totalQuestions,
+        durationMinutes: blueprintModal.durationMinutes,
+        passingScore: blueprintModal.passingScore,
+        examCost: blueprintModal.examCost,
+        allowedQuestionTypes: blueprintModal.allowedQuestionTypes,
+      });
       setBlueprintModal(null);
       setCertificationRefresh((c) => c + 1);
     } catch (err: unknown) {
@@ -573,32 +615,75 @@ export default function AdminPage() {
             </CardHeader>
             <CardContent className="space-y-3">
               {certificationError && <p className="text-sm text-destructive" role="alert">{certificationError}</p>}
-              {certifications.map((certification) => (
-                <div key={certification.code} className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3">
+              {(() => {
+                const needsSetup = certifications.filter((c) =>
+                  ["provider_unsupported", "source_discovery_failed", "sources_not_found", "indexing_failed"].includes(c.lifecycleStatus)
+                );
+                if (needsSetup.length === 0) return null;
+                return (
+                  <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
+                    <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+                    <span>
+                      <strong>{needsSetup.length} certification{needsSetup.length > 1 ? "s" : ""} need manual setup</strong>
+                      {" — "}use <strong>Sources → Upload File</strong> or <strong>Add URL</strong> to add study materials, then set the exam blueprint.
+                    </span>
+                  </div>
+                );
+              })()}
+              {certifications.map((certification) => {
+                const needsSetup = ["provider_unsupported", "source_discovery_failed", "sources_not_found", "indexing_failed"].includes(certification.lifecycleStatus);
+                const statusLabel: Record<string, string> = {
+                  ready: "Ready",
+                  metadata_pending: "Needs Blueprint",
+                  provider_unsupported: "Needs Manual Setup",
+                  source_discovery_failed: "Needs Manual Setup",
+                  sources_not_found: "Needs Manual Setup",
+                  indexing_failed: "Index Failed",
+                  discovering_sources: "Discovering…",
+                  ingesting_sources: "Indexing…",
+                  queued: "Queued",
+                  discovery_pending: "Pending",
+                };
+                return (
+                <div key={certification.code} className={`flex flex-wrap items-center justify-between gap-3 rounded-md border p-3 ${needsSetup ? "border-amber-500/40 bg-amber-500/5" : ""}`}>
                   <div className="min-w-0">
                     <p className="font-medium">{certification.code} · {certification.name}</p>
                     <p className="text-xs text-muted-foreground">
                       {certification.provider} · {certification.sourceCount} sources · {certification.indexedChunks} indexed chunks
                     </p>
-                    {certification.lifecycleError && (
+                    {needsSetup && (
+                      <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                        Upload study materials via Sources, then set the exam blueprint to mark as ready.
+                      </p>
+                    )}
+                    {!needsSetup && certification.lifecycleError && (
                       <p className="mt-1 text-xs text-destructive">{certification.lifecycleError}</p>
                     )}
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <Badge variant={certification.lifecycleStatus === "ready" ? "success" : "warning"}>
-                      {certification.lifecycleStatus.replaceAll("_", " ")}
+                    <Badge variant={certification.lifecycleStatus === "ready" ? "success" : needsSetup ? "warning" : "default"}>
+                      {statusLabel[certification.lifecycleStatus] ?? certification.lifecycleStatus.replaceAll("_", " ")}
                     </Badge>
-                    {certification.lifecycleStatus === "metadata_pending" && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="gap-1.5 text-purple-400 border-purple-400/30 hover:bg-purple-400/10"
+                      onClick={() => void handleOpenBlueprintModal(certification.code)}
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      {certification.lifecycleStatus === "ready" ? "Edit Blueprint" : "Set Blueprint"}
+                    </Button>
+                    {needsSetup && (
                       <Button
                         variant="outline"
                         size="sm"
-                        className="gap-1.5 text-purple-400 border-purple-400/30 hover:bg-purple-400/10"
-                        onClick={() => handleOpenBlueprintModal(certification.code)}
+                        className="gap-1.5 text-blue-400 border-blue-400/30 hover:bg-blue-400/10"
+                        onClick={() => void openSourcesModal(certification.code)}
                       >
-                        <Sparkles className="h-3.5 w-3.5" /> Set Blueprint
+                        <Database className="h-3.5 w-3.5" /> Add Sources
                       </Button>
                     )}
-                    {!["ready", "provider_unsupported", "metadata_pending"].includes(certification.lifecycleStatus) && (
+                    {!["ready", "provider_unsupported", "source_discovery_failed", "sources_not_found", "indexing_failed", "metadata_pending"].includes(certification.lifecycleStatus) && (
                       <Button
                         variant="outline"
                         size="sm"
@@ -638,7 +723,8 @@ export default function AdminPage() {
                     </Button>
                   </div>
                 </div>
-              ))}
+              );
+              })}
               {certifications.length === 0 && !certificationError && (
                 <p className="text-sm text-muted-foreground">No certification catalog entries found.</p>
               )}
@@ -953,7 +1039,8 @@ export default function AdminPage() {
               <div className="flex items-center justify-between px-5 py-4 border-b border-border">
                 <div>
                   <h2 className="font-semibold text-base flex items-center gap-2">
-                    <Sparkles className="h-4 w-4 text-purple-400" /> Set Certification Blueprint
+                    <Sparkles className="h-4 w-4 text-purple-400" />
+                    {blueprintModal.domains.length > 0 ? "Edit Blueprint" : "Set Certification Blueprint"}
                   </h2>
                   <p className="text-xs text-muted-foreground mt-0.5">{blueprintModal.code}</p>
                 </div>
@@ -963,25 +1050,116 @@ export default function AdminPage() {
               </div>
 
               <div className="overflow-y-auto flex-1 px-5 py-4 space-y-4">
-                <div className="flex items-center gap-3">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="gap-1.5 text-purple-400 border-purple-400/30 hover:bg-purple-400/10"
-                    onClick={() => void handleGenerateBlueprint()}
-                    disabled={generatingBlueprint}
-                  >
-                    {generatingBlueprint ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                    {generatingBlueprint ? "Analysing content…" : "Auto-generate with AI"}
-                  </Button>
-                  <span className="text-xs text-muted-foreground">or fill in manually below</span>
+                {/* ── Exam Metadata ── */}
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground mb-1 block">Exam Name</label>
+                    <input
+                      type="text"
+                      value={blueprintModal.examName}
+                      onChange={(e) => setBlueprintModal((prev) => prev ? { ...prev, examName: e.target.value } : prev)}
+                      placeholder="e.g. Microsoft Certified: AI Engineer Associate"
+                      className="w-full h-8 rounded-md border border-border bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-medium text-muted-foreground mb-1 block">Total Questions</label>
+                      <input
+                        type="number"
+                        value={blueprintModal.totalQuestions}
+                        min={1}
+                        max={300}
+                        onChange={(e) => setBlueprintModal((prev) => prev ? { ...prev, totalQuestions: Number(e.target.value) } : prev)}
+                        className="w-full h-8 rounded-md border border-border bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-medium text-muted-foreground mb-1 block">Duration (minutes)</label>
+                      <input
+                        type="number"
+                        value={blueprintModal.durationMinutes}
+                        min={1}
+                        onChange={(e) => setBlueprintModal((prev) => prev ? { ...prev, durationMinutes: Number(e.target.value) } : prev)}
+                        className="w-full h-8 rounded-md border border-border bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-medium text-muted-foreground mb-1 block">Passing Score (out of 1000)</label>
+                      <input
+                        type="number"
+                        value={blueprintModal.passingScore}
+                        min={0}
+                        max={1000}
+                        onChange={(e) => setBlueprintModal((prev) => prev ? { ...prev, passingScore: Number(e.target.value) } : prev)}
+                        className="w-full h-8 rounded-md border border-border bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-medium text-muted-foreground mb-1 block">Exam Cost (USD)</label>
+                      <input
+                        type="number"
+                        value={blueprintModal.examCost}
+                        min={0}
+                        onChange={(e) => setBlueprintModal((prev) => prev ? { ...prev, examCost: Number(e.target.value) } : prev)}
+                        className="w-full h-8 rounded-md border border-border bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground mb-1.5 block">
+                      Question Types <span className="font-normal">(leave empty = all types allowed)</span>
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {["MultipleChoiceSingle","MultipleChoiceMultiple","DragAndDrop","CaseStudy","Hotspot","YesNo","MatchFollowing","BestAnswer","ScenarioArchitecture","BuildList"].map((qt) => {
+                        const active = blueprintModal.allowedQuestionTypes.includes(qt);
+                        return (
+                          <button
+                            key={qt}
+                            type="button"
+                            onClick={() => setBlueprintModal((prev) => {
+                              if (!prev) return prev;
+                              const types = active
+                                ? prev.allowedQuestionTypes.filter((t) => t !== qt)
+                                : [...prev.allowedQuestionTypes, qt];
+                              return { ...prev, allowedQuestionTypes: types };
+                            })}
+                            className={`rounded-full px-2.5 py-0.5 text-xs border transition-colors ${
+                              active
+                                ? "bg-purple-500/20 border-purple-500/50 text-purple-300"
+                                : "bg-muted/30 border-border text-muted-foreground hover:border-purple-500/30 hover:text-foreground"
+                            }`}
+                          >
+                            {qt.replace(/([A-Z])/g, " $1").trim()}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="border-t border-border/50 pt-1">
+                  <p className="text-xs font-semibold text-muted-foreground mb-3 uppercase tracking-wide">Exam Domains</p>
+                  <div className="flex items-center gap-3">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="gap-1.5 text-purple-400 border-purple-400/30 hover:bg-purple-400/10"
+                      onClick={() => void handleGenerateBlueprint()}
+                      disabled={generatingBlueprint}
+                    >
+                      {generatingBlueprint ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                      {generatingBlueprint ? "Analysing content…" : "Auto-generate domains with AI"}
+                    </Button>
+                    <span className="text-xs text-muted-foreground">or add manually below</span>
+                  </div>
                 </div>
 
                 {blueprintError && <p className="text-sm text-destructive" role="alert">{blueprintError}</p>}
 
                 {blueprintModal.domains.length === 0 && !generatingBlueprint && (
                   <p className="text-sm text-muted-foreground text-center py-4 border border-dashed border-border rounded-lg">
-                    Click &quot;Auto-generate with AI&quot; or add domains manually.
+                    Click &quot;Auto-generate domains with AI&quot; or add domains manually.
                   </p>
                 )}
 

@@ -7,25 +7,41 @@ import { certificationApi, RequestedCertification } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "@/hooks/use-toast";
-import { CheckCircle2, Loader2, ExternalLink, X, AlertCircle } from "lucide-react";
+import { CheckCircle2, Loader2, ExternalLink, X, Clock, CheckCircle } from "lucide-react";
 
-const FAILED_STATUSES = new Set([
+const ADMIN_REVIEW_STATUSES = new Set([
   "source_discovery_failed",
   "provider_unsupported",
   "sources_not_found",
   "indexing_failed",
 ]);
 
-const FRIENDLY_STATUS: Record<string, string> = {
-  source_discovery_failed: "Could not find official study materials for this certification.",
-  provider_unsupported: "Automatic source discovery is not supported for this provider. An admin can add materials manually.",
-  sources_not_found: "No relevant study materials were found for this certification.",
-  indexing_failed: "Content was found but could not be indexed. Contact your admin.",
-  metadata_pending: "Content indexed — waiting for admin to configure exam structure.",
-  queued: "Queued for processing...",
-  discovery_pending: "Discovering sources...",
-  discovering_sources: "Discovering sources...",
-  ingesting_sources: "Indexing content...",
+const STEPS = ["Requested", "Admin notified", "In progress", "Ready"] as const;
+
+function getStepIndex(status: string): number {
+  if (status === "ready") return 3;
+  if (["discovering_sources", "ingesting_sources", "metadata_pending"].includes(status)) return 2;
+  if (ADMIN_REVIEW_STATUSES.has(status)) return 1;
+  return 0;
+}
+
+const ADMIN_REVIEW_MESSAGES: Record<string, string> = {
+  provider_unsupported:
+    "Our team has been notified and will manually add study materials for this certification. You'll get a notification when it's ready to practice.",
+  source_discovery_failed:
+    "We couldn't automatically locate official study materials. Our admin team has been notified and will resolve this shortly.",
+  sources_not_found:
+    "No matching study materials were found automatically. Our admin team will add them manually.",
+  indexing_failed:
+    "Study materials were found but couldn't be indexed. Our admin team is looking into it.",
+};
+
+const PROCESSING_MESSAGES: Record<string, string> = {
+  metadata_pending: "Content indexed — admin is configuring the exam structure.",
+  queued: "Queued for processing…",
+  discovery_pending: "Searching for official study materials…",
+  discovering_sources: "Searching for official study materials…",
+  ingesting_sources: "Indexing content…",
 };
 
 export function CertificationRequests() {
@@ -200,22 +216,61 @@ export function CertificationRequests() {
                   </div>
                 </li>
               ) : (
-                <li key={request.id} className={`flex flex-wrap items-start justify-between gap-3 rounded-md border p-3 ${FAILED_STATUSES.has(request.lifecycleStatus) ? "border-destructive/40 bg-destructive/5" : ""}`}>
-                  <div className="flex items-start gap-3 flex-1 min-w-0">
-                    {FAILED_STATUSES.has(request.lifecycleStatus) ? (
-                      <AlertCircle className="h-4 w-4 text-destructive mt-0.5 shrink-0" />
-                    ) : (
-                      <Loader2 className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0 animate-spin" />
-                    )}
-                    <div className="min-w-0">
-                      <p className="font-medium">{request.inputText}</p>
-                      <p className="text-sm text-muted-foreground">
-                        {FRIENDLY_STATUS[request.lifecycleStatus] ?? request.lifecycleStatus.replaceAll("_", " ")}
-                        {!FAILED_STATUSES.has(request.lifecycleStatus) && request.indexedChunks > 0 && ` · ${request.indexedChunks} chunks`}
-                      </p>
+                <li key={request.id} className="rounded-md border border-border bg-muted/20 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium mb-3">{request.inputText}</p>
+
+                      {/* Step progress */}
+                      <ol className="flex items-center gap-0 mb-3">
+                        {STEPS.map((label, i) => {
+                          const step = getStepIndex(request.lifecycleStatus);
+                          const done = i < step;
+                          const active = i === step;
+                          return (
+                            <React.Fragment key={label}>
+                              <li className="flex flex-col items-center">
+                                <span
+                                  className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold
+                                    ${done ? "bg-green-500 text-white" : active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground border border-border"}`}
+                                >
+                                  {done ? <CheckCircle className="h-3.5 w-3.5" /> : i + 1}
+                                </span>
+                                <span className={`mt-1 text-[10px] whitespace-nowrap ${active ? "text-foreground font-medium" : "text-muted-foreground"}`}>
+                                  {label}
+                                </span>
+                              </li>
+                              {i < STEPS.length - 1 && (
+                                <div className={`h-px flex-1 mx-1 mb-4 ${done ? "bg-green-500" : "bg-border"}`} />
+                              )}
+                            </React.Fragment>
+                          );
+                        })}
+                      </ol>
+
+                      {/* Status message */}
+                      <div className={`flex items-start gap-2 rounded-md p-2 text-sm
+                        ${ADMIN_REVIEW_STATUSES.has(request.lifecycleStatus)
+                          ? "bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                          : "bg-muted text-muted-foreground"}`}
+                      >
+                        {ADMIN_REVIEW_STATUSES.has(request.lifecycleStatus) ? (
+                          <Clock className="h-4 w-4 mt-0.5 shrink-0" />
+                        ) : (
+                          <Loader2 className="h-4 w-4 mt-0.5 shrink-0 animate-spin" />
+                        )}
+                        <span>
+                          {ADMIN_REVIEW_MESSAGES[request.lifecycleStatus]
+                            ?? PROCESSING_MESSAGES[request.lifecycleStatus]
+                            ?? request.lifecycleStatus.replaceAll("_", " ")}
+                          {!ADMIN_REVIEW_STATUSES.has(request.lifecycleStatus) && request.indexedChunks > 0
+                            && ` · ${request.indexedChunks} chunks indexed`}
+                        </span>
+                      </div>
+
                       {request.metadataSourceUrl && (
                         <a
-                          className="inline-flex items-center gap-1 text-xs text-muted-foreground underline mt-1"
+                          className="inline-flex items-center gap-1 text-xs text-muted-foreground underline mt-2"
                           href={request.metadataSourceUrl}
                           target="_blank"
                           rel="noreferrer"
@@ -223,14 +278,16 @@ export function CertificationRequests() {
                           Official source <ExternalLink className="h-3 w-3" />
                         </a>
                       )}
-                      {request.candidateCodes.length > 1 && (
-                        <p className="text-xs text-muted-foreground mt-1">Matches: {request.candidateCodes.join(", ")}</p>
-                      )}
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleRemove(request.id)}
+                      className="shrink-0 text-muted-foreground hover:text-foreground p-1 rounded hover:bg-muted transition-colors"
+                      title="Remove"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
                   </div>
-                  <Button type="button" variant="outline" size="sm" onClick={() => void handleRemove(request.id)}>
-                    Remove
-                  </Button>
                 </li>
               )
             ))}

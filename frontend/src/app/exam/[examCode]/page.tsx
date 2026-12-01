@@ -50,7 +50,12 @@ export default function ExamPlayerPage() {
         const backendSession = await examApi.startSession(examCode, mode, effectiveCount, { difficulty, domain, questionType });
         setSession(backendSession);
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+        const msg = typeof detail === "string"
+          ? detail
+          : typeof detail === "object" && detail !== null
+            ? (detail as { message?: string }).message ?? JSON.stringify(detail)
+            : err instanceof Error ? err.message : String(err);
         console.error("[ExamPlayer] Failed to create exam session:", msg);
         clearSession();
         setLoadError(msg);

@@ -493,13 +493,46 @@ async def set_blueprint(
 
     provider = body.get("provider") or catalog.provider or "Microsoft"
     catalog.provider = provider
-    catalog.blueprint_json = json.dumps({"domains": domains, "provider": provider})
+
+    # Merge new metadata over the existing blueprint so unset fields are preserved
+    try:
+        existing = json.loads(catalog.blueprint_json) if catalog.blueprint_json else {}
+    except Exception:
+        existing = {}
+
+    total_questions = body.get("total_questions") or existing.get("total_questions") or 40
+    duration_minutes = body.get("duration_minutes") or existing.get("duration_minutes") or 100
+    passing_score = body.get("passing_score") or existing.get("passing_score") or 700
+    exam_cost = body.get("exam_cost", existing.get("exam_cost", 0))
+    allowed_question_types = body.get("allowed_question_types") or existing.get("allowed_question_types") or []
+    exam_name = body.get("exam_name") or existing.get("exam_name") or existing.get("name") or catalog.name or code
+
+    catalog.blueprint_json = json.dumps({
+        "exam_code": code,
+        "exam_name": exam_name,
+        "name": exam_name,
+        "provider": provider,
+        "total_questions": int(total_questions),
+        "duration_minutes": int(duration_minutes),
+        "passing_score": int(passing_score),
+        "exam_cost": int(exam_cost) if exam_cost else 0,
+        "allowed_question_types": allowed_question_types or None,
+        "domains": domains,
+    })
     catalog.lifecycle_status = "ready"
     catalog.lifecycle_error = None
     await db.commit()
 
-    logger.info("Blueprint set for %s — %d domains, provider=%s, lifecycle_status=ready", code, len(domains), provider)
-    return {"code": code, "lifecycle_status": "ready", "domain_count": len(domains), "provider": provider}
+    logger.info(
+        "Blueprint set for %s — %d domains, provider=%s, total_q=%s, duration=%s min, passing=%s",
+        code, len(domains), provider, total_questions, duration_minutes, passing_score,
+    )
+    return {
+        "code": code, "lifecycle_status": "ready",
+        "domain_count": len(domains), "provider": provider,
+        "total_questions": total_questions, "duration_minutes": duration_minutes,
+        "passing_score": passing_score,
+    }
 
 
 # ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 """AI Study Assistant chat endpoint."""
 import logging
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 from app.services.generation.generator import generator
@@ -79,6 +79,19 @@ Response guidelines:
     else:
         full_message = req.message
 
-    response_text = await generator._llm_generate(system_prompt, full_message)
+    try:
+        response_text = await generator._llm_generate(system_prompt, full_message)
+    except RuntimeError as exc:
+        logger.error("Assistant LLM unavailable: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "No LLM provider is configured. Set AZURE_OPENAI_KEY / AZURE_OPENAI_ENDPOINT "
+                "or ANTHROPIC_API_KEY in your backend .env file."
+            ),
+        ) from exc
+    except Exception as exc:
+        logger.exception("Assistant generation error: %s", exc)
+        raise HTTPException(status_code=500, detail="The AI assistant encountered an unexpected error.") from exc
 
     return {"response": response_text, "exam_code": req.exam_code}

@@ -83,7 +83,7 @@ export const examApi = {
     api.get<StudyProgress>(`/progress/${examCode}`).then((r) => r.data),
 
   getExams: () =>
-    api.get<ExamBlueprint[]>("/exams").then((r) => r.data),
+    api.get<ExamBlueprint[]>("/exams/").then((r) => r.data),
 
   adminGetQuestions: (params?: { status?: string; exam?: string; page?: number }) =>
     api.get("/admin/questions", { params }).then((r) => r.data),
@@ -181,12 +181,35 @@ export const certificationApi = {
     api.post(`/certifications/${encodeURIComponent(code)}/retry`).then((r) => r.data),
 
   adminGenerateBlueprint: (code: string) =>
-    api.get<{ domains: Array<{ name: string; weight: number; objectives: string[] }> }>(
+    api.get<{
+      domains: Array<{ name: string; weight: number; objectives: string[] }>;
+      totalQuestions?: number;
+      durationMinutes?: number;
+      passingScore?: number;
+    }>(
       `/admin/certifications/${encodeURIComponent(code)}/generate-blueprint`
     ).then((r) => r.data),
 
-  adminSetBlueprint: (code: string, domains: Array<{ name: string; weight: number; objectives: string[] }>, provider?: string) =>
-    api.post(`/admin/certifications/${encodeURIComponent(code)}/set-blueprint`, { domains, ...(provider ? { provider } : {}) }).then((r) => r.data),
+  adminSetBlueprint: (code: string, payload: {
+    domains: Array<{ name: string; weight: number; objectives: string[] }>;
+    provider?: string;
+    examName?: string;
+    totalQuestions?: number;
+    durationMinutes?: number;
+    passingScore?: number;
+    examCost?: number;
+    allowedQuestionTypes?: string[];
+  }) =>
+    api.post(`/admin/certifications/${encodeURIComponent(code)}/set-blueprint`, {
+      domains: payload.domains,
+      ...(payload.provider ? { provider: payload.provider } : {}),
+      ...(payload.examName ? { exam_name: payload.examName } : {}),
+      ...(payload.totalQuestions ? { total_questions: payload.totalQuestions } : {}),
+      ...(payload.durationMinutes ? { duration_minutes: payload.durationMinutes } : {}),
+      ...(payload.passingScore ? { passing_score: payload.passingScore } : {}),
+      ...(payload.examCost !== undefined ? { exam_cost: payload.examCost } : {}),
+      ...(payload.allowedQuestionTypes?.length ? { allowed_question_types: payload.allowedQuestionTypes } : {}),
+    }).then((r) => r.data),
 
   getSources: (code: string) =>
     api.get<{ sources: SourceRow[] }>(`/admin/certifications/${encodeURIComponent(code)}/sources`).then((r) => r.data.sources),

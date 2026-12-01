@@ -228,14 +228,16 @@ export default function AssistantPage() {
           ...prev,
           { id: `a-${Date.now()}`, role: "assistant", content: data.response, timestamp: Date.now() },
         ]);
-      } catch {
+      } catch (err: unknown) {
+        const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+        const content = detail
+          ?? "Sorry, I couldn't process that request. Please make sure the backend is running and try again.";
         setMessages((prev) => [
           ...prev,
           {
             id: `e-${Date.now()}`,
             role: "assistant",
-            content:
-              "Sorry, I couldn't process that request. Please make sure the backend is running and try again.",
+            content,
             timestamp: Date.now(),
           },
         ]);

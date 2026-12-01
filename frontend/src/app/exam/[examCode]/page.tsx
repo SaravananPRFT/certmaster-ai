@@ -144,14 +144,24 @@ export default function ExamPlayerPage() {
   }
 
   if (loadError) {
+    const isProviderError = loadError.toLowerCase().includes("provider") || loadError.toLowerCase().includes("llm") || loadError.toLowerCase().includes("unavailable");
     return (
       <div className="flex min-h-[calc(100vh-56px)] items-center justify-center p-6">
         <div className="max-w-lg space-y-4 text-center">
           <h1 className="text-xl font-semibold">Could not start your exam</h1>
-          <p className="text-sm text-muted-foreground">
-            The backend did not create a session. Check that it is running and that question generation succeeded, then try again.
-          </p>
-          <p className="text-xs text-muted-foreground" role="status">{loadError}</p>
+          {isProviderError ? (
+            <p className="text-sm text-muted-foreground">
+              The AI question generator is temporarily unavailable. This is usually a backend configuration issue — please contact the administrator or try again later.
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              The backend did not create a session. Check that it is running and that question generation succeeded, then try again.
+            </p>
+          )}
+          <details className="text-left">
+            <summary className="text-xs text-muted-foreground cursor-pointer hover:text-foreground">Technical details</summary>
+            <p className="mt-1 text-xs text-muted-foreground bg-muted/40 rounded px-3 py-2" role="status">{loadError}</p>
+          </details>
           <div className="flex justify-center gap-3">
             <Button variant="outline" onClick={() => router.push("/exams")}>Back to Exams</Button>
             <Button variant="azure" onClick={() => window.location.reload()}>Try Again</Button>

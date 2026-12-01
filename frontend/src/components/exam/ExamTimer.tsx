@@ -13,13 +13,15 @@ export function ExamTimer({ onTimeUp, mode = "certification" }: ExamTimerProps) 
   const { timeRemaining, setTimeRemaining } = useExamStore();
 
   useEffect(() => {
-    if (mode === "practice" || timeRemaining <= 0) return;
+    if (mode !== "certification" || timeRemaining <= 0) return;
     const interval = setInterval(() => {
       setTimeRemaining(Math.max(0, timeRemaining - 1));
       if (timeRemaining === 1) onTimeUp?.();
     }, 1000);
     return () => clearInterval(interval);
   }, [timeRemaining, mode, onTimeUp, setTimeRemaining]);
+
+  if (mode !== "certification") return null;
 
   const isWarning = timeRemaining <= 30 * 60 && timeRemaining > 15 * 60;
   const isDanger = timeRemaining <= 15 * 60;

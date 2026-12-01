@@ -1,5 +1,5 @@
 "use client";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { EXAM_BLUEPRINTS } from "@/lib/examConfig";
 import { ExamBlueprint } from "@/types/exam";
@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { BookOpen, Clock, Target, ChevronRight, BarChart3 } from "lucide-react";
 import { useGameMode, computeLevel } from "@/lib/game-mode";
+import { CertificationRequests } from "@/components/exam/CertificationRequests";
+import { examApi } from "@/lib/api";
 
 /* ── Continent theming map ─────────────────────────────── */
 const CONTINENT: Record<string, { name: string; color: string; bg: string; castle: string }> = {
@@ -25,8 +27,22 @@ const CONTINENT: Record<string, { name: string; color: string; bg: string; castl
    Page
 ══════════════════════════════════════════════════════════ */
 export default function ExamsPage() {
-  const exams = Object.values(EXAM_BLUEPRINTS);
+  const [exams, setExams] = useState(Object.values(EXAM_BLUEPRINTS));
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const { isGameMode } = useGameMode();
+
+  useEffect(() => {
+    let active = true;
+    examApi.getExams().then((catalog) => {
+      if (active) setExams(catalog);
+    }).catch((error: unknown) => {
+      console.error("[Exams] Failed to load certification catalog:", error);
+      if (active) setCatalogError("Showing built-in certifications because the catalog API is unavailable.");
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   /* ── SERIOUS view ── */
   if (!isGameMode) {
@@ -38,6 +54,8 @@ export default function ExamsPage() {
             Select an exam to start practicing with AI-generated, RAG-grounded questions.
           </p>
         </div>
+        {catalogError && <p className="mb-4 text-sm text-muted-foreground" role="status">{catalogError}</p>}
+        <CertificationRequests />
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {exams.map((exam) => <ExamCard key={exam.examCode} exam={exam} />)}
         </div>
@@ -156,6 +174,9 @@ export default function ExamsPage() {
               </p>
             </div>
           </div>
+
+          <CertificationRequests />
+          {catalogError && <p className="mb-4 text-center text-sm text-muted-foreground" role="status">{catalogError}</p>}
 
           {/* Continent grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 max-w-5xl mx-auto">

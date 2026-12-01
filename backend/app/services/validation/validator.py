@@ -89,10 +89,13 @@ class QuestionValidator:
                 return True
         return False
 
-    def validate_blueprint_alignment(self, question, exam_code: str) -> bool:
+    def validate_blueprint_alignment(
+        self, question, exam_code: str, blueprint: dict | None = None
+    ) -> bool:
         """Check that the question's objective matches a valid domain for the exam."""
-        from app.services.generation.generator import EXAM_BLUEPRINTS
-        blueprint = EXAM_BLUEPRINTS.get(exam_code)
+        if blueprint is None:
+            from app.services.generation.generator import EXAM_BLUEPRINTS
+            blueprint = EXAM_BLUEPRINTS.get(exam_code)
         if not blueprint:
             return True
         all_objectives = []

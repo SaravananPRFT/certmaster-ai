@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect } from "react";
+import React, { startTransition, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
 import { EXAM_BLUEPRINTS } from "@/lib/examConfig";
@@ -11,7 +11,8 @@ import {
   BookOpen, FlaskConical, Eye, PenLine, Target, Lightbulb,
   Loader2, LogIn, Copy, Check,
 } from "lucide-react";
-import { plannerApi } from "@/lib/api";
+import { examApi, plannerApi } from "@/lib/api";
+import { ExamBlueprint } from "@/types/exam";
 
 interface StudyPlanTask {
   day: string;
@@ -61,6 +62,7 @@ export default function PlannerPage() {
   const [mounted, setMounted] = useState(false);
 
   const [examCode, setExamCode]             = useState("AZ-104");
+  const [examCatalog, setExamCatalog]       = useState(Object.values(EXAM_BLUEPRINTS));
   const [examDate, setExamDate]             = useState(() => {
     const d = new Date();
     d.setMonth(d.getMonth() + 3);
@@ -77,7 +79,20 @@ export default function PlannerPage() {
 
   useEffect(() => setMounted(true), []);
 
-  const currentExam = EXAM_BLUEPRINTS[examCode];
+  useEffect(() => {
+    examApi.getExams().then((catalog) => {
+      startTransition(() => {
+        setExamCatalog(catalog);
+        setExamCode((current) =>
+          catalog.some((exam) => exam.examCode === current) ? current : catalog[0]?.examCode ?? current
+        );
+      });
+    }).catch((error: unknown) => {
+      console.error("[Planner] Failed to load certification catalog:", error);
+    });
+  }, []);
+
+  const currentExam: ExamBlueprint | undefined = examCatalog.find((exam) => exam.examCode === examCode);
 
   const toggleDomain = (domain: string) =>
     setWeakDomains((prev) =>
@@ -181,7 +196,7 @@ export default function PlannerPage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Configure Your Plan</CardTitle>
-              <CardDescription>Tell us your goals and we'll build a personalized roadmap.</CardDescription>
+              <CardDescription>Tell us your goals and we&apos;ll build a personalized roadmap.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
 
@@ -193,7 +208,7 @@ export default function PlannerPage() {
                   onChange={(e) => { setExamCode(e.target.value); setWeakDomains([]); }}
                   className="w-full px-3 py-2 rounded-md border border-input bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  {Object.values(EXAM_BLUEPRINTS).map((e) => (
+                  {examCatalog.map((e) => (
                     <option key={e.examCode} value={e.examCode}>
                       {e.examCode} — {e.examName}
                     </option>

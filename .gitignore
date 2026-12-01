@@ -24,6 +24,9 @@ env/
 .mypy_cache/
 *.pyc
 
+# ── n8n local data ─────────────────────────────────────────────────────────────
+backend/.n8n/
+
 # ── ChromaDB / Vector store ────────────────────────────────────────────────────
 backend/chroma_db/
 chroma_db/
@@ -60,3 +63,10 @@ desktop.ini
 coverage/
 .coverage
 htmlcov/
+
+# ── PowerPoint / presentation files ────────────────────────────────────────────
+*.pptx
+*.pptx.bak*
+
+# ── pip version artifacts ───────────────────────────────────────────────────────
+backend/[0-9]*/

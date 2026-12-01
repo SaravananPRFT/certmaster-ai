@@ -25,6 +25,8 @@ AI-powered Microsoft certification practice platform with RAG-grounded question 
 
 ## Supported Certifications
 
+The database catalog is seeded from these legacy blueprints for backward compatibility. New catalog entries are added through certification intake and do not require editing this list.
+
 | Exam | Name | Domains |
 |------|------|---------|
 | AI-102 | Designing and Implementing Azure AI Solution | 6 |
@@ -157,11 +159,29 @@ Questions with `grounding_score < 0.75` are **blocked** before delivery.
 | `/api/v1/sessions` | POST | Create exam session |
 | `/api/v1/sessions/{id}/submit` | POST | Submit session + score |
 | `/api/v1/exams` | GET | List all exam blueprints |
+| `/api/v1/certifications` | GET, POST | List or save a signed-in user's required certifications |
+| `/api/v1/certifications/{code}/status` | GET | View lifecycle state and discovered sources for an owned certification |
+| `/api/v1/certifications/{code}/retry` | POST | Admin-only retry for a certification that did not complete |
+| `/api/v1/certifications/{request_id}` | DELETE | Remove a saved certification request |
+| `/api/v1/admin/certifications` | GET | Admin lifecycle and source diagnostics |
 | `/api/v1/admin/questions` | GET | Admin question review |
 | `/api/v1/admin/index` | POST | Upload + index documents |
 | `/api/v1/admin/metrics` | GET | Platform analytics |
 
 Full docs: `http://localhost:8000/api/docs`
+
+### Certification onboarding
+
+Signed-in users can submit a certification code, name, or both. Existing catalog aliases resolve to their existing certification; otherwise, intake creates a catalog entry and queues the backend lifecycle (it does not call n8n):
+
+1. Resolve the publisher and certification code where possible. Microsoft names/codes use the Microsoft Learn Search API; other configured publishers use bounded official sitemap discovery and URL relevance ranking.
+2. Persist discovered source URLs and ingestion status in `certification_sources`.
+3. Download official pages, extract text and (for recognized Microsoft Learn study guides) certification domains/objectives, then chunk, embed, and index into the available Azure AI Search and/or code-specific ChromaDB collection.
+4. Mark the catalog entry `ready` when at least one index accepts chunks and the required metadata is available. Ready certifications appear in exam listings and can be used by session creation, question generation, retrieval, and progress APIs.
+
+Live validation of name-only `Azure Database Administrator Associate` resolved DP-300 from Microsoft Learn, fetched its official study guide, extracted 5 domains and 109 objectives, indexed 4 chunks in ChromaDB, and retrieved those chunks through the production RAG retriever. The question generation and validation pipeline accepted a test response grounded in that retrieved context; the LLM response was stubbed because no model-provider credentials were configured. This does not prove live LLM question generation, Azure AI Search indexing, or end-to-end session creation against a real model.
+
+Sitemap connectors remain for GitHub Docs, Anthropic, AWS Docs, and Google Cloud; discovery and metadata extraction are not yet validated for every provider/certification. A generic blueprint may support lifecycle scaffolding but does not represent publisher-verified objectives. Certifications with missing metadata remain non-ready and require admin diagnosis/retry rather than being treated as usable. Processing uses FastAPI background tasks, not a durable job queue; SQLite lifecycle state resumes interrupted work at startup. The checked-in n8n workflows are separate legacy/manual ingestion workflows.
 
 ## Deployment (Azure)
 

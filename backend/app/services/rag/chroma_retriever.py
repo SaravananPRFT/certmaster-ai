@@ -4,9 +4,6 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-EXAM_CODES = ["AI-102", "AZ-104", "AZ-305", "GH-300", "AB-100", "AI-103", "AI-901"]
-
-
 def _coll_name(exam_code: str) -> str:
     return f"certmaster_{exam_code.lower().replace('-', '_')}"
 
@@ -32,10 +29,11 @@ class ChromaRetriever:
     # Retrieval                                                            #
     # ------------------------------------------------------------------ #
 
-    def retrieve(self, query: str, exam_code: str, top_k: int = 5) -> list[dict]:
+    def retrieve(self, query: str, exam_code: str, top_k: int = 5, content_category: str | None = None) -> list[dict]:
         """
         Return top-K chunks. Returns [] when collection is missing or empty
         so the caller can fall through to the next tier.
+        When content_category is set, only chunks with that category are returned.
         """
         try:
             from app.services.embedding.local_embedder import embedder
@@ -51,11 +49,14 @@ class ChromaRetriever:
 
             query_vec = embedder.embed(query)
             n = min(top_k, collection_size)
-            results = collection.query(
-                query_embeddings=[query_vec],
-                n_results=n,
-                include=["documents", "metadatas", "distances"],
-            )
+            query_kwargs: dict = {
+                "query_embeddings": [query_vec],
+                "n_results": n,
+                "include": ["documents", "metadatas", "distances"],
+            }
+            if content_category:
+                query_kwargs["where"] = {"content_category": {"$eq": content_category}}
+            results = collection.query(**query_kwargs)
 
             chunks = []
             for i, doc in enumerate(results["documents"][0]):
@@ -93,7 +94,7 @@ class ChromaRetriever:
             client = self._get_client()
             collection = client.get_or_create_collection(
                 name=_coll_name(exam_code),
-                metadata={"hnsw:space": "cosine"},
+                metadata={"hnsw:space": "cosine", "certification_code": exam_code},
             )
             collection.upsert(
                 ids=[c["chunk_id"] for c in chunks],
@@ -106,6 +107,7 @@ class ChromaRetriever:
                         "exam_code": exam_code,
                         "chunk_index": c.get("chunk_index", 0),
                         "chunk_id": c["chunk_id"],
+                        "content_category": c.get("content_category", ""),
                     }
                     for c in chunks
                 ],
@@ -117,11 +119,21 @@ class ChromaRetriever:
             return 0
 
     def get_stats(self) -> dict:
-        """Chunk counts for every exam collection."""
-        return {
-            code: (self._get_collection(code).count() if self._get_collection(code) else 0)
-            for code in EXAM_CODES
-        }
+        """Chunk counts for every dynamically registered Chroma collection."""
+        stats = {}
+        client = self._get_client()
+        for collection_item in client.list_collections():
+            collection = (
+                client.get_collection(collection_item)
+                if isinstance(collection_item, str)
+                else collection_item
+            )
+            metadata = collection.metadata or {}
+            code = metadata.get("certification_code")
+            if not code:
+                code = collection.name.removeprefix("certmaster_").replace("_", "-").upper()
+            stats[code] = collection.count()
+        return stats
 
     def clear_collection(self, exam_code: str) -> bool:
         """Delete and recreate a collection (full reindex support)."""

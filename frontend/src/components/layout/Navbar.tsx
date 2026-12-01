@@ -65,33 +65,38 @@ export function Navbar() {
               ── REALMS ──
             </span>
           )}
-          {NAV_ITEMS.filter(item => !item.authRequired || isAuthenticated).map(item => {
-            const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex items-center gap-1.5 px-3 py-2 transition-colors ${
-                  isActive
-                    ? "text-foreground bg-accent"
-                    : "text-muted-foreground hover:text-foreground hover:bg-accent"
-                }`}
-                style={game ? { ...pf, fontSize: "8px" } : { fontSize: "14px" }}
-              >
-                {item.icon}
-                {game ? item.gameLabel : item.label}
-              </Link>
-            );
-          })}
-          {isAuthenticated && user?.role === "admin" && (
+          {isAuthenticated && user?.role === "admin" ? (
             <Link
               href="/admin"
-              className="flex items-center gap-1.5 px-3 py-2 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+              className={`flex items-center gap-1.5 px-3 py-2 transition-colors ${
+                pathname === "/admin" || pathname.startsWith("/admin/")
+                  ? "text-foreground bg-accent"
+                  : "text-muted-foreground hover:text-foreground hover:bg-accent"
+              }`}
               style={game ? { ...pf, fontSize: "8px" } : { fontSize: "14px" }}
             >
               <Shield className="h-4 w-4" />
               {game ? "Admin Fortress" : "Admin"}
             </Link>
+          ) : (
+            NAV_ITEMS.filter(item => !item.authRequired || isAuthenticated).map(item => {
+              const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`flex items-center gap-1.5 px-3 py-2 transition-colors ${
+                    isActive
+                      ? "text-foreground bg-accent"
+                      : "text-muted-foreground hover:text-foreground hover:bg-accent"
+                  }`}
+                  style={game ? { ...pf, fontSize: "8px" } : { fontSize: "14px" }}
+                >
+                  {item.icon}
+                  {game ? item.gameLabel : item.label}
+                </Link>
+              );
+            })
           )}
         </div>
 

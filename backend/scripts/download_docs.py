@@ -28,8 +28,6 @@ except ImportError:
     print("ERROR: Missing dependencies. Run: pip install requests beautifulsoup4 lxml")
     sys.exit(1)
 
-EXAM_CODES = ["ai-102", "az-104", "az-305", "gh-300", "ab-100", "ai-103", "ai-901"]
-
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (compatible; CertMasterAI-RAG/1.0; educational use)"
@@ -159,7 +157,14 @@ def main() -> None:
     output_dir = Path(args.output)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    exams = EXAM_CODES if args.all else [args.exam.lower()]
+    exams = (
+        sorted(path.stem.lower() for path in urls_dir.glob("*.txt"))
+        if args.all
+        else [args.exam.lower()]
+    )
+    if not exams:
+        print(f"No certification URL lists found under {urls_dir}")
+        sys.exit(1)
     total_ok = total_fail = 0
 
     for exam in exams:

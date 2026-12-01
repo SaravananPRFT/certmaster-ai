@@ -94,4 +94,18 @@ export const EXAM_BLUEPRINTS: Record<string, ExamBlueprint> = {
       { id: "ai901-2", name: "Implement AI solutions by using Microsoft Foundry", weight: 57, objectives: ["Implement Azure AI services using Microsoft Foundry", "Deploy and consume AI models in Foundry", "Implement generative AI solutions in Foundry", "Implement NLP and vision solutions using Foundry Tools"] },
     ],
   },
+  "CCAR-F": {
+    examCode: "CCAR-F",
+    examName: "Claude Certified Architect – Foundations",
+    totalQuestions: 60,
+    passingScore: 720,
+    durationMinutes: 120,
+    domains: [
+      { id: "ccarf-1", name: "Agentic Architecture & Orchestration", weight: 27, objectives: ["Design multi-agent systems using Claude", "Orchestrate tool use and subagents", "Implement handoffs and state management", "Apply appropriate agent patterns for use cases"] },
+      { id: "ccarf-2", name: "Claude Code Configuration & Workflows", weight: 20, objectives: ["Configure CLAUDE.md for project context", "Set up MCP servers and integrations", "Implement hooks and custom workflows", "Manage permissions and slash commands"] },
+      { id: "ccarf-3", name: "Prompt Engineering & Structured Output", weight: 20, objectives: ["Design effective system prompts", "Apply XML structuring and role assignment", "Implement structured JSON output with schemas", "Use few-shot examples and chain-of-thought"] },
+      { id: "ccarf-4", name: "Tool Design & MCP Integration", weight: 18, objectives: ["Design tools with clear interfaces", "Implement MCP server protocols", "Handle tool errors and edge cases", "Build idempotent and safe tool operations"] },
+      { id: "ccarf-5", name: "Context Management & Reliability", weight: 15, objectives: ["Manage context window limits effectively", "Implement summarization strategies", "Design for graceful degradation", "Monitor and evaluate Claude outputs"] },
+    ],
+  },
 };

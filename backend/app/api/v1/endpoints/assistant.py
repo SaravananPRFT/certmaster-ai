@@ -3,7 +3,8 @@ import logging
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from typing import Optional
-from app.services.generation.generator import generator, EXAM_BLUEPRINTS
+from app.services.generation.generator import generator
+from app.services.certifications import get_certification_blueprint
 from app.core.deps import get_current_user
 from app.models.db_models import User
 
@@ -24,7 +25,7 @@ class ChatRequest(BaseModel):
 
 @router.post("/chat")
 async def chat(req: ChatRequest, user: User = Depends(get_current_user)):
-    blueprint = EXAM_BLUEPRINTS.get(req.exam_code or "", {})
+    blueprint = await get_certification_blueprint(req.exam_code or "") if req.exam_code else None
 
     exam_context = ""
     if blueprint:
@@ -37,19 +38,30 @@ async def chat(req: ChatRequest, user: User = Depends(get_current_user)):
             f", Duration: {blueprint.get('duration_minutes', 100)} minutes"
         )
 
-    system_prompt = f"""You are CertMasterAI Assistant, an expert Microsoft certification coach.{exam_context}
+    provider = blueprint.get("provider", "Microsoft") if blueprint else "Microsoft"
+    provider_label_map = {
+        "anthropic": "Anthropic Claude",
+        "aws": "AWS",
+        "google": "Google Cloud",
+        "cncf": "Kubernetes/CNCF",
+        "hashicorp": "HashiCorp",
+        "salesforce": "Salesforce",
+        "comptia": "CompTIA",
+    }
+    provider_label = provider_label_map.get(provider.lower(), provider)
+
+    system_prompt = f"""You are CertMasterAI Assistant, an expert {provider_label} certification coach.{exam_context}
 
 Your capabilities:
-- Explain Azure/GitHub concepts clearly with real-world examples
+- Explain {provider_label} concepts clearly with real-world examples
 - Generate practice questions with full explanations on demand
 - Give exam strategy and study tips aligned to the exam objectives
-- Compare Azure services and explain when to use each one
 - Clarify exam domain weightings and what each objective tests
 
 Response guidelines:
 - Use **bold** for key terms and service names
 - Use bullet lists for comparisons and feature lists
-- Use code blocks for CLI commands, ARM templates, or YAML
+- Use code blocks for CLI commands, configuration, or YAML
 - Keep responses focused and under 400 words unless generating a practice question
 - When generating a practice question, include: the question, 4 options (A-D), correct answer, and a clear explanation"""
 

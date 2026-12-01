@@ -119,15 +119,23 @@ class DocumentRetriever:
         top_k: int,
         embedding: Optional[list[float]],
     ) -> list[RetrievedChunk]:
-        """Retrieve top-K relevant chunks using hybrid search (keyword + vector)."""
+        """Retrieve top-K relevant chunks using hybrid search (keyword + vector).
+
+        Priority: try mock_exam category first; fall back to all categories if fewer than 2 results.
+        """
+        priority_chunks = await self._retrieve_with_category(
+            query, exam_code, top_k, embedding, content_category="mock_exam"
+        )
+        if len(priority_chunks) >= 2:
+            logger.info("Using mock_exam priority chunks (%d) for %s", len(priority_chunks), exam_code)
+            return priority_chunks
+
         if not self.uses_azure_search:
             return await self._try_chroma_or_fallback(query, exam_code, objective, top_k)
 
         try:
             client = self._get_client()
             filter_expr = f"exam_code eq '{exam_code}'"
-            if objective:
-                filter_expr += f" and objective eq '{objective}'"
 
             search_kwargs = {
                 "search_text": query,
@@ -157,12 +165,66 @@ class DocumentRetriever:
                     score=r.get("@search.score", 0.0),
                 ))
             logger.info("Retrieved %d chunks for query: %s", len(chunks), query[:60])
-            return chunks
+            if chunks:
+                return chunks
+            logger.info("Azure AI Search returned no chunks for %s; trying ChromaDB", exam_code)
 
         except Exception as e:
             logger.warning("Azure AI Search retrieval failed: %s — trying ChromaDB", e)
 
         return await self._try_chroma_or_fallback(query, exam_code, objective, top_k)
+
+    async def _retrieve_with_category(
+        self,
+        query: str,
+        exam_code: str,
+        top_k: int,
+        embedding: Optional[list[float]],
+        content_category: str,
+    ) -> list[RetrievedChunk]:
+        """Attempt retrieval filtered to a specific content_category. Returns [] on no results."""
+        chunks: list[RetrievedChunk] = []
+        if self.uses_azure_search:
+            try:
+                client = self._get_client()
+                filter_expr = f"exam_code eq '{exam_code}' and content_category eq '{content_category}'"
+                search_kwargs: dict = {
+                    "search_text": query,
+                    "filter": filter_expr,
+                    "top": top_k,
+                    "select": ["id", "content", "title", "url", "exam_code"],
+                }
+                if embedding:
+                    search_kwargs["vector_queries"] = [
+                        VectorizedQuery(vector=embedding, k_nearest_neighbors=top_k, fields="content_vector")
+                    ]
+                    search_kwargs["query_type"] = "semantic"
+                    search_kwargs["semantic_configuration_name"] = settings.AZURE_SEARCH_SEMANTIC_CONFIG
+                for r in client.search(**search_kwargs):
+                    chunks.append(RetrievedChunk(
+                        doc_id=r.get("id", ""),
+                        content=r.get("content", ""),
+                        title=r.get("title", ""),
+                        url=r.get("url", ""),
+                        score=r.get("@search.score", 0.0),
+                    ))
+                if chunks:
+                    return chunks
+            except Exception as exc:
+                logger.debug("Category-filtered Azure search failed (%s): %s", content_category, exc)
+
+        try:
+            from app.services.rag.chroma_retriever import chroma_retriever
+            chroma_chunks = chroma_retriever.retrieve(query, exam_code, top_k, content_category=content_category)
+            if chroma_chunks:
+                return [
+                    RetrievedChunk(doc_id=c["doc_id"], content=c["content"], title=c["title"], url=c["url"], score=c["score"])
+                    for c in chroma_chunks
+                ]
+        except Exception as exc:
+            logger.debug("Category-filtered ChromaDB search failed (%s): %s", content_category, exc)
+
+        return []
 
     async def _try_chroma_or_fallback(
         self, query: str, exam_code: str, objective: Optional[str], top_k: int

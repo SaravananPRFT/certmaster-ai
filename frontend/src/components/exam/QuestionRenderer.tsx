@@ -23,7 +23,8 @@ export function QuestionRenderer({ question, answer, onAnswer, showResult = fals
   const selected = answer?.selectedOptions ?? [];
 
   const handleSelect = (optionId: string) => {
-    if (question.type === "MultipleChoiceSingle" || question.type === "BestAnswer" || question.type === "YesNo") {
+    if (question.type === "MultipleChoiceSingle" || question.type === "BestAnswer" || question.type === "YesNo"
+        || question.type === "ScenarioArchitecture" || question.type === "CaseStudy" || question.type === "Hotspot") {
       onAnswer({ questionId: question.questionId, selectedOptions: [optionId], timeSpent: 0, flagged: false });
     } else if (question.type === "MultipleChoiceMultiple") {
       const newSelected = selected.includes(optionId)
@@ -76,7 +77,8 @@ export function QuestionRenderer({ question, answer, onAnswer, showResult = fals
         <ReactMarkdown remarkPlugins={[remarkGfm]}>{question.question}</ReactMarkdown>
       </div>
 
-      {(question.type === "MultipleChoiceSingle" || question.type === "BestAnswer") && (
+      {(question.type === "MultipleChoiceSingle" || question.type === "BestAnswer"
+        || question.type === "ScenarioArchitecture" || question.type === "CaseStudy" || question.type === "Hotspot") && (
         <div className="space-y-2">
           {question.options?.map((opt) => (
             <button

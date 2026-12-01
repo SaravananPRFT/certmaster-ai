@@ -29,6 +29,7 @@ export default function DashboardPage() {
   const { isAuthenticated } = useAuth();
   const router = useRouter();
   const [progressMap, setProgressMap] = useState<Record<string, ProgressData>>({});
+  const [examCatalog, setExamCatalog] = useState(Object.values(EXAM_BLUEPRINTS));
   const [loading, setLoading] = useState(true);
   const [progressError, setProgressError] = useState<string | null>(null);
 
@@ -37,7 +38,14 @@ export default function DashboardPage() {
     const fetchAll = async () => {
       setLoading(true);
       const results: Record<string, ProgressData> = {};
-      const codes = Object.keys(EXAM_BLUEPRINTS);
+      let catalog = Object.values(EXAM_BLUEPRINTS);
+      try {
+        catalog = await examApi.getExams();
+        setExamCatalog(catalog);
+      } catch (error) {
+        console.error("[Dashboard] Failed to load certification catalog:", error);
+      }
+      const codes = catalog.map((exam) => exam.examCode);
       const responses = await Promise.allSettled(codes.map((code) =>
         examApi.getProgress(code).then((data) => ({ ...data, examCode: code }))
       ));
@@ -125,7 +133,7 @@ export default function DashboardPage() {
             <StatCard icon={<Activity className="h-5 w-5 text-blue-400" />} title="Total Sessions" value={String(totalSessions)} sub={totalSessions === 0 ? "No sessions yet" : `Across ${allProgress.filter((p) => p.totalAttempted > 0).length} exams`} />
             <StatCard icon={<Award className="h-5 w-5 text-yellow-400" />} title="Best Score" value={totalSessions > 0 ? String(bestScore) : "—"} sub={totalSessions > 0 ? (bestScore >= 700 ? "Passing!" : "Below passing (700)") : "Take an exam"} />
             <StatCard icon={<Target className="h-5 w-5 text-green-400" />} title="Avg Score" value={totalSessions > 0 ? String(avgScore) : "—"} sub={totalSessions > 0 ? (avgScore >= 700 ? "Above passing" : "Keep practicing") : "No data"} />
-            <StatCard icon={<Clock className="h-5 w-5 text-purple-400" />} title="Exams Tried" value={String(allProgress.filter((p) => p.totalAttempted > 0).length)} sub={`of ${Object.keys(EXAM_BLUEPRINTS).length} available`} />
+            <StatCard icon={<Clock className="h-5 w-5 text-purple-400" />} title="Exams Tried" value={String(allProgress.filter((p) => p.totalAttempted > 0).length)} sub={`of ${examCatalog.length} available`} />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -171,7 +179,7 @@ export default function DashboardPage() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                {Object.values(EXAM_BLUEPRINTS).map((exam) => {
+                {examCatalog.map((exam) => {
                   const prog = progressMap[exam.examCode];
                   const readiness = prog?.examReadiness ?? 0;
                   return (

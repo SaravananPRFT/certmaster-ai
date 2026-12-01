@@ -112,7 +112,7 @@
     },
     {
       "parameters": {
-        "url": "http://host.docker.internal:8003/api/v1/admin/content-alert",
+        "url": "http://localhost:8000/api/v1/admin/content-alert",
         "method": "POST",
         "sendHeaders": true,
         "headerParameters": {
@@ -155,7 +155,7 @@
     },
     {
       "parameters": {
-        "content": "## Workflow 5 — Content Change Monitor (v2)\n\nWeekly scan (Monday 03:00 AM) that checks source documentation URLs for availability.\n\n**Changes from v1:**\n- FIX: Added IF guard — Alert FastAPI now only fires when unreachable_count > 0\n  (was always firing before, flooding the alert channel every Monday)\n- FIX: Added AI-901 sample URL (7 exams total)\n- Added Log All Reachable terminal node for the healthy path\n\n**Known limitation (by design):**\nThis workflow checks URL *availability*, not content changes.\nThe last-modified header is captured but not compared to a stored baseline.\nRenaming it to 'URL Availability Monitor' would be more accurate.\nTrue content-change detection would require storing last-modified values\nbetween runs (e.g., in a file or database).\n\n**On unreachable pages:** Re-download and re-index:\n```\npython scripts/download_docs.py --all\npython scripts/index_docs.py --all --clear\n```\n\n**Backend must be running at:** http://localhost:8003",
+        "content": "## Workflow 5 — Content Change Monitor (v2)\n\nWeekly scan (Monday 03:00 AM) that checks source documentation URLs for availability.\n\n**Changes from v1:**\n- FIX: Added IF guard — Alert FastAPI now only fires when unreachable_count > 0\n  (was always firing before, flooding the alert channel every Monday)\n- FIX: Added AI-901 sample URL (7 exams total)\n- Added Log All Reachable terminal node for the healthy path\n\n**Known limitation (by design):**\nThis workflow checks URL *availability*, not content changes.\nThe last-modified header is captured but not compared to a stored baseline.\nRenaming it to 'URL Availability Monitor' would be more accurate.\nTrue content-change detection would require storing last-modified values\nbetween runs (e.g., in a file or database).\n\n**On unreachable pages:** Re-download and re-index:\n```\npython scripts/download_docs.py --all\npython scripts/index_docs.py --all --clear\n```\n\n**Backend must be running at:** http://localhost:8000",
         "height": 310,
         "width": 480
       },

@@ -13,7 +13,7 @@ from app.models.question import (
     Question, QuestionGenerationRequest, QuestionFeedback,
     QuestionType, Difficulty,
 )
-from app.models.db_models import GeneratedQuestionRow
+from app.models.db_models import CertificationCatalogRow, GeneratedQuestionRow
 from app.services.generation.generator import generator
 
 router = APIRouter(prefix="/questions", tags=["questions"])
@@ -24,6 +24,19 @@ async def generate_questions(
     request: QuestionGenerationRequest,
     db: AsyncSession = Depends(get_db),
 ):
+    request.exam_code = request.exam_code.upper()
+    catalog = await db.get(CertificationCatalogRow, request.exam_code.upper())
+    if catalog is None:
+        raise HTTPException(status_code=404, detail=f"Exam {request.exam_code} not found")
+    if catalog.lifecycle_status != "ready":
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Certification is not ready for question generation",
+                "lifecycle_status": catalog.lifecycle_status,
+                "reason": catalog.lifecycle_error,
+            },
+        )
     questions = await generator.generate_batch(request)
     if not questions:
         raise HTTPException(

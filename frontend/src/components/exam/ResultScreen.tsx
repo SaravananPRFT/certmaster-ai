@@ -12,14 +12,16 @@ import { RadarChart, PolarGrid, PolarAngleAxis, Radar, ResponsiveContainer, BarC
 interface Props {
   score: ExamScore;
   examCode: string;
+  examName?: string;
   progress?: StudyProgress;
   onRetry: () => void;
   onReview: () => void;
   onHome: () => void;
 }
 
-export function ResultScreen({ score, examCode, progress, onRetry, onReview, onHome }: Props) {
+export function ResultScreen({ score, examCode, examName, progress, onRetry, onReview, onHome }: Props) {
   const blueprint = EXAM_BLUEPRINTS[examCode];
+  const displayName = examName || blueprint?.examName || examCode;
   const passPercent = Math.round((score.score / 1000) * 100);
   const passed = score.passed;
 
@@ -46,7 +48,7 @@ export function ResultScreen({ score, examCode, progress, onRetry, onReview, onH
           {passed ? "✓ PASSED" : "✗ FAILED"}
         </Badge>
         <p className="text-sm text-muted-foreground mt-3">
-          Passing score: {score.passingScore} · {blueprint?.examName || examCode}
+          Passing score: {score.passingScore} · {displayName}
         </p>
       </div>
 

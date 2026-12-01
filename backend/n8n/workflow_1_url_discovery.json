@@ -21,7 +21,7 @@
     },
     {
       "parameters": {
-        "url": "http://host.docker.internal:8003/api/v1/admin/index/status",
+        "url": "http://localhost:8000/api/v1/admin/index/status",
         "method": "GET",
         "options": {
           "timeout": 15000
@@ -39,7 +39,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// FIX: Replaced old Build Exam List + separate Identify Gaps with a single node.\n// Now uses EXPECTED_EXAMS to catch exams missing from chroma_db_stats entirely.\n// Outputs a single item with has_gaps flag + arrays for branching.\nconst status = $input.first().json;\nconst stats = status.chroma_db_stats || {};\nconst EXPECTED_EXAMS = ['AI-102', 'AZ-104', 'AZ-305', 'GH-300', 'AB-100', 'AI-103', 'AI-901'];\n\nconst needsIndex = [];\nconst healthy = [];\n\nfor (const exam of EXPECTED_EXAMS) {\n  const count = stats[exam] !== undefined ? stats[exam] :\n                stats[exam.toLowerCase()] !== undefined ? stats[exam.toLowerCase()] : -1;\n  if (count <= 0) {\n    needsIndex.push({\n      exam_code: exam,\n      needs_index: true,\n      current_chunks: Math.max(0, count),\n      issue: count < 0 ? 'MISSING_FROM_STATS' : 'EMPTY'\n    });\n  } else {\n    healthy.push({ exam_code: exam, needs_index: false, current_chunks: count });\n  }\n}\n\nconsole.log('Needs indexing: ' + (needsIndex.map(i => i.exam_code).join(', ') || 'none'));\nconsole.log('Healthy: ' + (healthy.map(i => i.exam_code + '(' + i.current_chunks + ')').join(', ') || 'none'));\n\nreturn [{\n  json: {\n    needs_index: needsIndex,\n    healthy,\n    has_gaps: needsIndex.length > 0,\n    gap_count: needsIndex.length,\n    checked_at: new Date().toISOString()\n  }\n}];"
+        "jsCode": "// Build the expected exam set from the live catalog so new certifications need no workflow edits.\nconst status = $input.first().json;\nconst stats = status.chroma_db_stats || {};\nconst expected = (status.certification_catalog || [])\n  .filter(cert => cert.lifecycle_status === 'ready')\n  .map(cert => cert.code);\n\nconst needsIndex = [];\nconst healthy = [];\nfor (const exam of expected) {\n  const count = stats[exam] ?? stats[exam.toLowerCase()] ?? -1;\n  if (count <= 0) {\n    needsIndex.push({ exam_code: exam, needs_index: true, current_chunks: Math.max(0, count), issue: count < 0 ? 'MISSING_FROM_STATS' : 'EMPTY' });\n  } else {\n    healthy.push({ exam_code: exam, needs_index: false, current_chunks: count });\n  }\n}\nreturn [{ json: { needs_index: needsIndex, healthy, has_gaps: needsIndex.length > 0, gap_count: needsIndex.length, checked_at: new Date().toISOString() } }];"
       },
       "id": "node-code-2",
       "name": "Identify Gaps",
@@ -99,7 +99,7 @@
     },
     {
       "parameters": {
-        "url": "http://host.docker.internal:8003/api/v1/admin/index-documents",
+        "url": "http://localhost:8000/api/v1/admin/index-documents",
         "method": "POST",
         "sendHeaders": true,
         "headerParameters": {
@@ -149,7 +149,7 @@
     },
     {
       "parameters": {
-        "content": "## Workflow 1 — URL Discovery (v2)\n\nChecks ChromaDB index status for all 7 exams and automatically re-indexes any that are empty or missing.\n\n**Changes from v1:**\n- Removed Build Exam List node (url_file/scraped_dir were dead code)\n- Fixed 6× redundant API calls → now 1 GET\n- Added EXPECTED_EXAMS list (catches exams missing from stats entirely)\n- Added AI-901 to exam tracking\n- Added auto-fix loop: gaps → POST /admin/index-documents per exam\n- Added retry logic on HTTP node\n- Set active: true\n\n**Schedule:** Every Sunday at 01:00 AM\n**Auto-fix:** Yes — re-indexes each failing exam sequentially",
+        "content": "## Workflow 1 — Legacy Chroma Health Check\n\nChecks Chroma collections for catalog certifications whose lifecycle is ready. Certification codes come from `/admin/index/status`, not a fixed workflow list. This workflow monitors the disk-based legacy reindex route; new certification onboarding is performed by the FastAPI lifecycle service.",
         "height": 250,
         "width": 460
       },

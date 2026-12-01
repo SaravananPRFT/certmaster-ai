@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { startTransition, useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
 import { EXAM_BLUEPRINTS } from "@/lib/examConfig";
@@ -8,7 +8,7 @@ import {
   Bot, Send, Plus, LogIn,
   BookOpen, PenLine, Lightbulb, GitCompare, Target, Calendar,
 } from "lucide-react";
-import { assistantApi } from "@/lib/api";
+import { assistantApi, examApi } from "@/lib/api";
 
 interface ChatMessage {
   id: string;
@@ -105,7 +105,7 @@ function renderMarkdown(text: string): React.ReactNode {
     // Numbered list
     if (/^\d+\. /.test(line)) {
       const items: string[] = [];
-      let idx = 1;
+      const idx = 1;
       while (i < lines.length && /^\d+\. /.test(lines[i])) {
         items.push(lines[i].replace(/^\d+\. /, ""));
         i++;
@@ -154,6 +154,7 @@ export default function AssistantPage() {
   const [mounted, setMounted] = useState(false);
 
   const [examCode, setExamCode]   = useState("AZ-104");
+  const [examCatalog, setExamCatalog] = useState(Object.values(EXAM_BLUEPRINTS));
   const [messages, setMessages]   = useState<ChatMessage[]>([]);
   const [input, setInput]         = useState("");
   const [loading, setLoading]     = useState(false);
@@ -164,6 +165,19 @@ export default function AssistantPage() {
   const storageKey = `certmaster-chat-${examCode}`;
 
   useEffect(() => setMounted(true), []);
+
+  useEffect(() => {
+    examApi.getExams().then((catalog) => {
+      startTransition(() => {
+        setExamCatalog(catalog);
+        setExamCode((current) =>
+          catalog.some((exam) => exam.examCode === current) ? current : catalog[0]?.examCode ?? current
+        );
+      });
+    }).catch((error: unknown) => {
+      console.error("[Assistant] Failed to load certification catalog:", error);
+    });
+  }, []);
 
   // Load conversation from localStorage when exam changes
   useEffect(() => {
@@ -289,7 +303,7 @@ export default function AssistantPage() {
           onChange={(e) => setExamCode(e.target.value)}
           className="text-xs px-2.5 py-1.5 rounded-md border border-input bg-background focus:outline-none focus:ring-1 focus:ring-ring max-w-[160px] flex-shrink-0"
         >
-          {Object.values(EXAM_BLUEPRINTS).map((e) => (
+          {examCatalog.map((e) => (
             <option key={e.examCode} value={e.examCode}>{e.examCode}</option>
           ))}
         </select>

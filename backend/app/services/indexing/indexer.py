@@ -29,6 +29,7 @@ INDEX_SCHEMA = SearchIndex(
         SearchField(name="exam_code", type=SearchFieldDataType.String, filterable=True, facetable=True),
         SearchField(name="objective", type=SearchFieldDataType.String, filterable=True, facetable=True),
         SearchField(name="source_type", type=SearchFieldDataType.String, filterable=True),
+        SearchField(name="content_category", type=SearchFieldDataType.String, filterable=True, facetable=True),
         SearchField(name="chunk_index", type=SearchFieldDataType.Int32, filterable=True),
         SearchField(
             name="content_vector",
@@ -107,6 +108,7 @@ class DocumentIndexer:
         exam_code: str,
         objective: str,
         source_type: str = "microsoft_learn",
+        content_category: str = "url_content",
         generator=None,
     ) -> int:
         chunks = self.chunk_text(content)
@@ -124,6 +126,7 @@ class DocumentIndexer:
                 "exam_code": exam_code,
                 "objective": objective,
                 "source_type": source_type,
+                "content_category": content_category,
                 "chunk_index": i,
             }
             if embedding:

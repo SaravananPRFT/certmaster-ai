@@ -2,6 +2,7 @@
 Exam session management endpoints.
 """
 import json
+import random
 from fastapi import APIRouter, HTTPException, Depends
 from typing import Optional
 from uuid import uuid4
@@ -13,8 +14,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.deps import get_current_user_optional
 from app.models.question import SessionCreate, SessionSubmit, QuestionGenerationRequest
-from app.models.db_models import User, ExamSessionRow, SessionAnswerRow
-from app.services.generation.generator import generator, EXAM_BLUEPRINTS
+from app.models.db_models import User, ExamSessionRow, SessionAnswerRow, CertificationCatalogRow, GeneratedQuestionRow
+from app.services.generation.generator import generator
+from app.services.certifications import get_certification_blueprint
 
 
 def _to_camel(snake: str) -> str:
@@ -75,9 +77,22 @@ async def create_session(
     db: AsyncSession = Depends(get_db),
     user: Optional[User] = Depends(get_current_user_optional),
 ):
-    blueprint = EXAM_BLUEPRINTS.get(req.exam_code)
-    if not blueprint:
-        raise HTTPException(status_code=404, detail=f"Exam {req.exam_code} not found")
+    exam_code = req.exam_code.strip().upper()
+    catalog = await db.get(CertificationCatalogRow, exam_code)
+    if catalog is None:
+        raise HTTPException(status_code=404, detail=f"Exam {exam_code} not found")
+    if catalog.lifecycle_status != "ready":
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Certification is not ready for sessions",
+                "lifecycle_status": catalog.lifecycle_status,
+                "reason": catalog.lifecycle_error,
+            },
+        )
+    blueprint = await get_certification_blueprint(exam_code, db)
+    if blueprint is None:
+        raise HTTPException(status_code=404, detail=f"Exam {exam_code} blueprint not found")
 
     effective_count = min(req.count, 5) if not user else req.count
 
@@ -85,27 +100,64 @@ async def create_session(
     if selected_domain and selected_domain.casefold() in {"all", "all domains"}:
         selected_domain = None
 
-    gen_request = QuestionGenerationRequest(
-        exam_code=req.exam_code,
-        difficulty=req.difficulty if req.difficulty != "Mixed" else None,
-        question_type=req.question_type if req.question_type != "Mixed" else None,
-        objective=selected_domain,
-        count=effective_count,
+    # --- Question pool (cache) ---
+    pool_result = await db.execute(
+        select(GeneratedQuestionRow).where(
+            GeneratedQuestionRow.exam_code == exam_code,
+            GeneratedQuestionRow.status != "rejected",
+        )
     )
-    questions = await generator.generate_batch(gen_request)
+    pool_rows = list(pool_result.scalars().all())
 
-    if not questions:
+    # Filter pool by domain when requested
+    if selected_domain:
+        pool_rows = [
+            r for r in pool_rows
+            if json.loads(r.question_json).get("objective", "").casefold() == selected_domain.casefold()
+        ]
+
+    if len(pool_rows) >= effective_count * 2:
+        # Enough cached questions — sample from pool without LLM call
+        sampled = random.sample(pool_rows, effective_count)
+        questions_data = [json.loads(r.question_json) for r in sampled]
+    else:
+        # Generate fresh questions and persist them to the pool
+        gen_request = QuestionGenerationRequest(
+            exam_code=exam_code,
+            difficulty=req.difficulty if req.difficulty != "Mixed" else None,
+            question_type=req.question_type if req.question_type != "Mixed" else None,
+            objective=selected_domain,
+            count=effective_count,
+        )
+        questions = await generator.generate_batch(gen_request)
+
+        if not questions:
+            raise HTTPException(status_code=422, detail="Could not generate questions for this session")
+
+        # Persist new questions to the pool (skip any already stored)
+        existing_ids = {r.id for r in pool_rows}
+        for q in questions:
+            if q.question_id not in existing_ids:
+                db.add(GeneratedQuestionRow(
+                    id=q.question_id,
+                    exam_code=q.exam,
+                    question_json=q.model_dump_json(by_alias=True),
+                    status="pending",
+                ))
+        await db.flush()
+
+        questions_data = [q.model_dump(mode="json", by_alias=True) for q in questions]
+
+    if not questions_data:
         raise HTTPException(status_code=422, detail="Could not generate questions for this session")
 
     duration = blueprint.get("duration_minutes", 100) if req.mode == "certification" else 0
     session_id = str(uuid4())
 
-    questions_data = [q.model_dump(mode="json", by_alias=True) for q in questions]
-
     row = ExamSessionRow(
         id=session_id,
         user_id=user.id if user else None,
-        exam_code=req.exam_code,
+        exam_code=exam_code,
         mode=req.mode,
         started_at=datetime.utcnow(),
         duration_minutes=duration,
@@ -118,7 +170,8 @@ async def create_session(
 
     session = {
         "session_id": session_id,
-        "exam_code": req.exam_code,
+        "exam_code": exam_code,
+        "exam_name": blueprint.get("name", exam_code),
         "mode": req.mode,
         "started_at": row.started_at.isoformat(),
         "duration_minutes": duration,
@@ -152,6 +205,10 @@ async def get_session(
 
     if not row.submitted and row.mode != "study":
         session_dict["questions"] = _strip_answers(session_dict["questions"])
+
+    bp = await get_certification_blueprint(row.exam_code, db)
+    if bp:
+        session_dict["exam_name"] = bp.get("name", row.exam_code)
 
     return _camelify(session_dict)
 
@@ -269,14 +326,18 @@ async def submit_session(
         for domain, data in domain_map.items()
     ]
 
+    catalog = await db.get(CertificationCatalogRow, row.exam_code)
+    blueprint_data = json.loads(catalog.blueprint_json) if catalog and catalog.blueprint_json else {}
+    passing_score = blueprint_data.get("passing_score", 700)
+
     score_result = {
         "total_questions": total,
         "correct": correct,
         "incorrect": total - correct - skipped,
         "skipped": skipped,
         "score": score,
-        "passed": score >= 700,
-        "passing_score": 700,
+        "passed": score >= passing_score,
+        "passing_score": passing_score,
         "time_spent": 0,
         "domain_scores": domain_scores,
     }

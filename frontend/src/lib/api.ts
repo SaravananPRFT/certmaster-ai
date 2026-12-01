@@ -107,6 +107,181 @@ export const examApi = {
     api.post("/admin/reindex").then((r) => r.data),
 };
 
+export interface RequestedCertification {
+  id: string;
+  inputText: string;
+  resolvedCode: string | null;
+  status: string;
+  candidateCodes: string[];
+  createdAt: string;
+  lifecycleStatus: string;
+  lifecycleError: string | null;
+  metadataSourceUrl: string | null;
+  sourceCount: number;
+  indexedChunks: number;
+  sources: Array<{ url: string; title: string; status: string; error: string | null }>;
+}
+
+export type ContentCategory = "mock_exam" | "pdf_guide" | "url_content" | "course_material" | "notes";
+
+export interface SourceRow {
+  id: number;
+  code: string;
+  url: string;
+  title: string;
+  status: string;
+  error: string | null;
+  sourceType: "discovered" | "manual_url" | "uploaded_file";
+  contentCategory: ContentCategory | null;
+  chunkCount: number;
+  fileName: string | null;
+  updatedAt: string | null;
+}
+
+export interface CoverageCategoryDetail {
+  label: string;
+  count: number;
+  chunks: number;
+}
+
+export interface CoverageSummary {
+  code: string;
+  categories: Record<ContentCategory, CoverageCategoryDetail>;
+  completenessScore: number;
+  totalChunks: number;
+  readyForGeneration: boolean;
+}
+
+export const certificationApi = {
+  listMine: () =>
+    api.get<RequestedCertification[]>("/certifications/").then((r) => r.data),
+
+  addMine: (inputText: string, examCode?: string) =>
+    api.post<RequestedCertification>("/certifications/", { input_text: inputText, ...(examCode ? { exam_code: examCode } : {}) }).then((r) => r.data),
+
+  getStatus: (code: string) =>
+    api.get<RequestedCertification>(`/certifications/${encodeURIComponent(code)}/status`).then((r) => r.data),
+
+  removeMine: (id: string) =>
+    api.delete(`/certifications/${id}`).then((r) => r.data),
+
+  adminList: () =>
+    api.get<{ certifications: Array<{
+      code: string;
+      name: string;
+      provider: string;
+      lifecycleStatus: string;
+      lifecycleError: string | null;
+      metadataSourceUrl: string | null;
+      sourceCount: number;
+      indexedChunks: number;
+    }> }>("/admin/certifications").then((r) => r.data.certifications),
+
+  adminRetry: (code: string) =>
+    api.post(`/certifications/${encodeURIComponent(code)}/retry`).then((r) => r.data),
+
+  adminGenerateBlueprint: (code: string) =>
+    api.get<{ domains: Array<{ name: string; weight: number; objectives: string[] }> }>(
+      `/admin/certifications/${encodeURIComponent(code)}/generate-blueprint`
+    ).then((r) => r.data),
+
+  adminSetBlueprint: (code: string, domains: Array<{ name: string; weight: number; objectives: string[] }>, provider?: string) =>
+    api.post(`/admin/certifications/${encodeURIComponent(code)}/set-blueprint`, { domains, ...(provider ? { provider } : {}) }).then((r) => r.data),
+
+  getSources: (code: string) =>
+    api.get<{ sources: SourceRow[] }>(`/admin/certifications/${encodeURIComponent(code)}/sources`).then((r) => r.data.sources),
+
+  addSource: (code: string, url: string, title?: string, category?: ContentCategory) =>
+    api.post<SourceRow>(`/admin/certifications/${encodeURIComponent(code)}/sources`, { url, title, category }).then((r) => r.data),
+
+  uploadFiles: (code: string, formData: FormData) =>
+    api.post<{ results: Array<{ filename: string; sourceId: number; status: string }> }>(
+      `/admin/certifications/${encodeURIComponent(code)}/sources/upload`,
+      formData,
+      { headers: { "Content-Type": "multipart/form-data" } }
+    ).then((r) => r.data),
+
+  getCoverage: (code: string) =>
+    api.get<CoverageSummary>(`/admin/certifications/${encodeURIComponent(code)}/coverage`).then((r) => r.data),
+
+  deleteSource: (code: string, sourceId: number) =>
+    api.delete(`/admin/certifications/${encodeURIComponent(code)}/sources/${sourceId}`).then((r) => r.data),
+
+  reindexSource: (code: string, sourceId: number) =>
+    api.post<{ sourceId: number; status: string }>(`/admin/certifications/${encodeURIComponent(code)}/sources/${sourceId}/reindex`).then((r) => r.data),
+
+  reindexAllSources: (code: string) =>
+    api.post<{ queued: number; skipped: number }>(`/admin/certifications/${encodeURIComponent(code)}/sources/reindex-all`).then((r) => r.data),
+
+  clearQuestionCache: (code: string) =>
+    api.delete<{ deleted: number; examCode: string }>(`/admin/certifications/${encodeURIComponent(code)}/questions/cache`).then((r) => r.data),
+
+  getQuestionPoolStats: (code: string) =>
+    api.get<{ total: number; pending: number; approved: number }>(`/admin/questions`, { params: { exam: code } }).then((r) => r.data),
+
+  getPendingRequests: () =>
+    api.get<{ count: number; items: PendingRequestItem[] }>("/admin/requests/pending-count").then((r) => r.data),
+
+  adminGetUserCertRequests: () =>
+    api.get<{ requests: AdminUserCertRequest[] }>("/admin/user-cert-requests").then((r) => r.data.requests),
+};
+
+export interface PendingRequestItem {
+  id: string;
+  inputText: string;
+  resolvedCode: string | null;
+  certName: string | null;
+  lifecycleStatus: string;
+}
+
+export interface AdminUserCertRequest {
+  id: string;
+  userId: string;
+  userEmail: string;
+  userName: string;
+  inputText: string;
+  resolvedCode: string | null;
+  certName: string | null;
+  lifecycleStatus: string;
+  createdAt: string;
+}
+
+export interface PendingDocumentRequest {
+  id: number;
+  examCode: string;
+  examTitle: string;
+  sourceUrls: string[];
+  rawNotes: string | null;
+  status: "pending" | "approved" | "rejected";
+  adminNotes: string | null;
+  createdAt: string;
+  updatedAt: string | null;
+  userEmail?: string;
+  userName?: string;
+}
+
+export const courseRequestApi = {
+  submit: (data: { examCode: string; examTitle: string; sourceUrls: string[]; rawNotes?: string }) =>
+    api.post<PendingDocumentRequest>("/courses/request", {
+      exam_code: data.examCode,
+      exam_title: data.examTitle,
+      source_urls: data.sourceUrls,
+      raw_notes: data.rawNotes,
+    }).then((r) => r.data),
+
+  myRequests: () =>
+    api.get<PendingDocumentRequest[]>("/courses/my-requests").then((r) => r.data),
+
+  adminPending: (status?: string) =>
+    api.get<PendingDocumentRequest[]>("/courses/pending", { params: status ? { status } : {} }).then((r) => r.data),
+
+  adminReview: (requestId: number, action: "approve" | "reject", adminNotes?: string) =>
+    api.post<PendingDocumentRequest>(`/courses/${requestId}/review`, {
+      action,
+      admin_notes: adminNotes,
+    }).then((r) => r.data),
+};
+
 export const plannerApi = {
   generatePlan: (req: {
     exam_code: string;

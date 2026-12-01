@@ -8,6 +8,7 @@ import { Footer } from "@/components/layout/Footer";
 import { AuthProvider } from "@/lib/auth";
 import { GameModeProvider } from "@/lib/game-mode";
 import { AppShell } from "@/components/layout/AppShell";
+import { Toaster } from "@/components/ui/toaster";
 
 const inter = Inter({ subsets: ["latin"] });
 const pressStart2P = Press_Start_2P({
@@ -33,6 +34,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   <Navbar />
                   <main className="flex-1">{children}</main>
                   <Footer />
+                  <Toaster />
                 </AppShell>
               </GameModeProvider>
             </QueryProvider>

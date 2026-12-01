@@ -20,6 +20,8 @@ export interface ExamBlueprint {
   passingScore: number;
   durationMinutes: number;
   domains: Domain[];
+  allowedQuestionTypes?: string[];
+  provider?: string;
 }
 
 export interface Domain {
@@ -102,6 +104,7 @@ export interface CaseStudy {
 export interface ExamSession {
   sessionId: string;
   examCode: string;
+  examName?: string;
   mode: ExamMode;
   startedAt: string;
   durationMinutes: number;

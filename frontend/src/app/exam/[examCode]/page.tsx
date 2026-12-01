@@ -3,7 +3,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
 import { useExamStore } from "@/lib/store";
 import { examApi } from "@/lib/api";
-import { Question, UserAnswer, ExamMode } from "@/types/exam";
+import { Question, UserAnswer, ExamMode, EXAM_BLUEPRINTS } from "@/types/exam";
 import { QuestionNavigator } from "@/components/exam/QuestionNavigator";
 import { QuestionRenderer } from "@/components/exam/QuestionRenderer";
 import { ExplanationPanel } from "@/components/exam/ExplanationPanel";
@@ -126,7 +126,7 @@ export default function ExamPlayerPage() {
           <Loader2 className="h-12 w-12 animate-spin text-primary mx-auto" />
           <div>
             <p className="font-semibold text-lg">Generating Questions</p>
-            <p className="text-sm text-muted-foreground mt-1">Searching indexed exam content · Grounding with Microsoft docs...</p>
+            <p className="text-sm text-muted-foreground mt-1">Searching indexed exam content · Grounding with documentation...</p>
           </div>
           <div className="flex gap-2 justify-center flex-wrap text-xs text-muted-foreground">
             {["Analyzing blueprint", "Retrieving chunks", "Building context", "Generating", "Validating"].map((step) => (
@@ -181,7 +181,8 @@ export default function ExamPlayerPage() {
       const skipped = session.questions.filter((q) => !answers[q.questionId]?.selectedOptions?.length).length;
       const incorrect = session.questions.length - correct - skipped;
       const score = Math.round((correct / session.questions.length) * 1000);
-      scoreData = { totalQuestions: session.questions.length, correct, incorrect, skipped, score, passed: score >= 700, passingScore: 700, timeSpent: 0, domainScores: buildDomainScores(session.questions, session.answers) };
+      const localPassingScore = EXAM_BLUEPRINTS[examCode]?.passingScore ?? 700;
+      scoreData = { totalQuestions: session.questions.length, correct, incorrect, skipped, score, passed: score >= localPassingScore, passingScore: localPassingScore, timeSpent: 0, domainScores: buildDomainScores(session.questions, session.answers) };
     }
 
     return (
@@ -201,6 +202,7 @@ export default function ExamPlayerPage() {
         <ResultScreen
           score={scoreData}
           examCode={examCode}
+          examName={session.examName}
           onRetry={() => { clearSession(); setSubmitted(false); router.refresh(); }}
           onReview={() => setSubmitted(false)}
           onHome={() => router.push("/dashboard")}
@@ -213,7 +215,7 @@ export default function ExamPlayerPage() {
     <div className={cn("flex flex-col", isFullscreen ? "fixed inset-0 z-50 bg-background" : "h-[calc(100vh-56px)]")}>
       <header className="flex items-center justify-between px-4 py-2 border-b border-border bg-card shrink-0">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="font-bold text-sm text-[#0078d4] shrink-0">{examCode}</span>
+          <span className="font-bold text-sm text-[#0078d4] shrink-0">{session.examName || examCode}</span>
           <Badge variant={mode === "study" ? "success" : mode === "practice" ? "warning" : "info"} className="shrink-0">
             {mode.charAt(0).toUpperCase() + mode.slice(1)} Mode
           </Badge>
@@ -227,7 +229,7 @@ export default function ExamPlayerPage() {
           </span>
         </div>
         <div className="flex items-center gap-2">
-          {mode !== "study" && <ExamTimer mode={mode} onTimeUp={() => setSubmitted(true)} />}
+          {mode === "certification" && <ExamTimer mode={mode} onTimeUp={() => setSubmitted(true)} />}
           <Button variant="ghost" size="icon" onClick={() => setFullscreen(!isFullscreen)} className="shrink-0">
             {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </Button>

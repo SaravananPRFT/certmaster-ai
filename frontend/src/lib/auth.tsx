@@ -17,7 +17,7 @@ interface AuthContextValue {
   role: UserRole;
   isGuest: boolean;
   isAuthenticated: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<UserRole>;
   register: (name: string, email: string, password: string) => Promise<void>;
   loginAsGuest: () => void;
   logout: () => void;
@@ -35,7 +35,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {}
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string): Promise<UserRole> => {
     const data = await authApi.login(email, password);
     const u: AuthUser = {
       id: data.user.id,
@@ -47,6 +47,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem("certmaster-token", data.accessToken);
     localStorage.setItem("certmaster-user", JSON.stringify(u));
     setUser(u);
+    return u.role;
   }, []);
 
   const register = useCallback(async (name: string, email: string, password: string) => {

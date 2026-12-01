@@ -11,7 +11,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// FIX: Added AI-901 (7 exams total). Edit this list to target specific exams.\nconst exams = ['AI-102', 'AZ-104', 'AZ-305', 'GH-300', 'AB-100', 'AI-103', 'AI-901'];\nreturn exams.map(code => ({ json: { exam_code: code } }));"
+        "jsCode": "// Ask the backend to process every catalog code with a matching legacy scraped directory.\nreturn [{ json: { exam_code: 'all' } }];"
       },
       "id": "node-code-2a",
       "name": "Set Exam Targets",
@@ -32,7 +32,7 @@
     },
     {
       "parameters": {
-        "url": "http://host.docker.internal:8003/api/v1/admin/index-documents",
+        "url": "http://localhost:8000/api/v1/admin/index-documents",
         "method": "POST",
         "sendHeaders": true,
         "headerParameters": {
@@ -77,7 +77,7 @@
     },
     {
       "parameters": {
-        "content": "## Workflow 2 — Download & Index (v2)\n\nManual utility: triggers per-exam indexing with individual result visibility.\n\n**Pre-requisite:** Run the download script first:\n```\ncd backend\npython scripts/download_docs.py --all\n```\n\n**Changes from v1:**\n- Added AI-901 (7 exams total)\n- Added retry logic on HTTP node (2 retries, 5s wait)\n- Added try/catch fallback in Parse Result node\n\n**When to use WF2 vs WF3:**\n- WF2: Use when you need per-exam visibility or want to debug a specific exam.\n- WF3: Use for a fast full rebuild with a single API call.\n- WF1: Now handles automatic gap detection + re-indexing on schedule.\n\n**Tip:** Set clear_first: true in the HTTP body to wipe and rebuild.",
+        "content": "## Workflow 2 — Legacy Disk-based Reindex\n\nManual utility for documents previously downloaded to backend/data/scraped. Targets all catalog entries dynamically and only indexes codes that have a matching legacy directory. It is not used by the automatic certification lifecycle, which discovers official sources and indexes content directly.",
         "height": 270,
         "width": 440
       },

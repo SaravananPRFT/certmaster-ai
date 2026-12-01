@@ -20,14 +20,13 @@ from app.models.question import (
 )
 from app.services.rag.retriever import retriever, RetrievedChunk
 from app.services.generation.prompts import (
-    SYSTEM_PROMPT, build_generation_prompt,
+    SYSTEM_PROMPT, FALLBACK_SYSTEM_PROMPT, build_generation_prompt, build_fallback_prompt,
 )
 from app.services.validation.validator import validator
 
 logger = logging.getLogger(__name__)
 
-# Weighted distribution matching real Microsoft exam composition.
-# Applied per-question when the caller doesn't specify a type.
+# Default weighted distribution for Microsoft/GitHub exams.
 QUESTION_TYPE_WEIGHTS: list[tuple] = [
     ("MultipleChoiceSingle",   35),
     ("MultipleChoiceMultiple", 20),
@@ -37,6 +36,36 @@ QUESTION_TYPE_WEIGHTS: list[tuple] = [
     ("DragAndDrop",             7),
     ("BuildList",               5),
 ]
+
+# Anthropic/CCAR-F: scenario and architecture reasoning, no GUI-type questions
+ANTHROPIC_QUESTION_TYPE_WEIGHTS: list[tuple] = [
+    ("MultipleChoiceSingle",   40),
+    ("MultipleChoiceMultiple", 25),
+    ("BestAnswer",             20),
+    ("ScenarioArchitecture",   15),
+]
+
+# AWS: scenario-heavy, multi-answer common
+AWS_QUESTION_TYPE_WEIGHTS: list[tuple] = [
+    ("MultipleChoiceSingle",   35),
+    ("MultipleChoiceMultiple", 30),
+    ("BestAnswer",             20),
+    ("ScenarioArchitecture",   15),
+]
+
+# Google Cloud: scenario and architecture focus
+GOOGLE_QUESTION_TYPE_WEIGHTS: list[tuple] = [
+    ("MultipleChoiceSingle",   35),
+    ("BestAnswer",             25),
+    ("MultipleChoiceMultiple", 25),
+    ("ScenarioArchitecture",   15),
+]
+
+_PROVIDER_TYPE_WEIGHTS: dict[str, list[tuple]] = {
+    "anthropic": ANTHROPIC_QUESTION_TYPE_WEIGHTS,
+    "aws": AWS_QUESTION_TYPE_WEIGHTS,
+    "google": GOOGLE_QUESTION_TYPE_WEIGHTS,
+}
 
 EXAM_BLUEPRINTS = {
     "AI-102": {
@@ -118,6 +147,21 @@ EXAM_BLUEPRINTS = {
             {"name": "Implement AI solutions by using Microsoft Foundry", "weight": 57, "objectives": ["Implement Azure AI services using Microsoft Foundry", "Deploy and consume AI models in Foundry", "Implement generative AI solutions in Foundry", "Implement NLP and vision solutions using Foundry Tools"]},
         ],
     },
+    "CCAR-F": {
+        "name": "Claude Certified Architect – Foundations",
+        "provider": "Anthropic",
+        "duration_minutes": 120,
+        "passing_score": 720,
+        "total_questions": 60,
+        "allowed_question_types": ["MultipleChoiceSingle", "MultipleChoiceMultiple", "BestAnswer", "ScenarioArchitecture"],
+        "domains": [
+            {"name": "Agentic Architecture & Orchestration", "weight": 27, "objectives": ["Design multi-agent systems using Claude", "Orchestrate tool use and subagents", "Implement handoffs and state management", "Apply appropriate agent patterns for use cases"]},
+            {"name": "Claude Code Configuration & Workflows", "weight": 20, "objectives": ["Configure CLAUDE.md for project context", "Set up MCP servers and integrations", "Implement hooks and custom workflows", "Manage permissions and slash commands"]},
+            {"name": "Prompt Engineering & Structured Output", "weight": 20, "objectives": ["Design effective system prompts", "Apply XML structuring and role assignment", "Implement structured JSON output with schemas", "Use few-shot examples and chain-of-thought"]},
+            {"name": "Tool Design & MCP Integration", "weight": 18, "objectives": ["Design tools with clear interfaces", "Implement MCP server protocols", "Handle tool errors and edge cases", "Build idempotent and safe tool operations"]},
+            {"name": "Context Management & Reliability", "weight": 15, "objectives": ["Manage context window limits effectively", "Implement summarization strategies", "Design for graceful degradation", "Monitor and evaluate Claude outputs"]},
+        ],
+    },
 }
 
 
@@ -149,6 +193,7 @@ class QuestionGenerator:
                 azure_endpoint=settings.AZURE_OPENAI_ENDPOINT,
                 api_key=settings.AZURE_OPENAI_KEY,
                 api_version=settings.AZURE_OPENAI_API_VERSION,
+                timeout=60.0,
             )
         return self._openai_client
 
@@ -159,12 +204,16 @@ class QuestionGenerator:
                 base_url=settings.PORTKEY_BASE_URL,
                 api_key=settings.PORTKEY_API_KEY,
                 default_headers=extra_headers,
+                timeout=60.0,
             )
         return self._portkey_client
 
     def _get_anthropic_client(self) -> anthropic.AsyncAnthropic:
         if not self._anthropic_client:
-            self._anthropic_client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
+            self._anthropic_client = anthropic.AsyncAnthropic(
+                api_key=settings.ANTHROPIC_API_KEY,
+                timeout=60.0,
+            )
         return self._anthropic_client
 
     async def get_embedding(self, text: str) -> Optional[list[float]]:
@@ -216,7 +265,7 @@ class QuestionGenerator:
             model=settings.AZURE_OPENAI_DEPLOYMENT,
             messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
             temperature=0.7,
-            max_tokens=4096,
+            max_tokens=8192,
             response_format={"type": "json_object"},
         )
         return resp.choices[0].message.content or "{}"
@@ -227,7 +276,7 @@ class QuestionGenerator:
             model=settings.CLAUDE_MODEL,
             messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
             temperature=0.7,
-            max_tokens=4096,
+            max_tokens=8192,
         )
         return resp.choices[0].message.content or "{}"
 
@@ -235,7 +284,7 @@ class QuestionGenerator:
         client = self._get_anthropic_client()
         resp = await client.messages.create(
             model=settings.ANTHROPIC_MODEL,
-            max_tokens=4096,
+            max_tokens=8192,
             system=system,
             messages=[{"role": "user", "content": user}],
             temperature=0.7,
@@ -264,7 +313,7 @@ class QuestionGenerator:
 
         raise RuntimeError("Question generation failed because all configured LLM providers were unavailable")
 
-    def _parse_question(self, raw: str, request: QuestionGenerationRequest) -> Optional[Question]:
+    def _parse_question(self, raw: str, request: QuestionGenerationRequest, skip_grounding: bool = False) -> Optional[Question]:
         try:
             # Strip markdown fences that some models add despite instructions.
             # split("```", 2) → ['', 'json\n{...}\n', ''] so index [1] is the content.
@@ -287,12 +336,13 @@ class QuestionGenerator:
         if data.get("blocked"):
             logger.warning("Question blocked by grounding validator: %s", data.get("block_reason"))
             return None
-        if grounding_score < settings.MIN_GROUNDING_SCORE:
-            logger.warning("Question blocked: grounding_score %.2f < %.2f", grounding_score, settings.MIN_GROUNDING_SCORE)
-            return None
-        if citation_coverage < settings.MIN_CITATION_COVERAGE:
-            logger.warning("Question blocked: citation_coverage %.2f < %.2f", citation_coverage, settings.MIN_CITATION_COVERAGE)
-            return None
+        if not skip_grounding:
+            if grounding_score < settings.MIN_GROUNDING_SCORE:
+                logger.warning("Question blocked: grounding_score %.2f < %.2f", grounding_score, settings.MIN_GROUNDING_SCORE)
+                return None
+            if citation_coverage < settings.MIN_CITATION_COVERAGE:
+                logger.warning("Question blocked: citation_coverage %.2f < %.2f", citation_coverage, settings.MIN_CITATION_COVERAGE)
+                return None
 
         try:
             options = None
@@ -343,16 +393,32 @@ class QuestionGenerator:
             logger.error("Failed to construct Question model: %s", e)
             return None
 
-    def _select_question_type(self, requested: Optional[str]) -> str:
-        """Return requested type, or pick one from the weighted distribution."""
+    def _select_question_type(self, requested: Optional[str], blueprint: dict | None = None) -> str:
+        """Return requested type, or pick from provider-appropriate weighted distribution."""
         if requested:
             return requested
-        import random
+
+        # Blueprint may restrict to specific types
+        if blueprint:
+            allowed = blueprint.get("allowed_question_types")
+            if allowed:
+                return random.choice(allowed)
+            provider = (blueprint.get("provider") or "").lower()
+            provider_weights = _PROVIDER_TYPE_WEIGHTS.get(provider)
+            if provider_weights:
+                types, weights = zip(*provider_weights)
+                return random.choices(types, weights=weights, k=1)[0]
+
         types, weights = zip(*QUESTION_TYPE_WEIGHTS)
         return random.choices(types, weights=weights, k=1)[0]
 
-    def _select_objective(self, exam_code: str, requested_objective: Optional[str]) -> str:
-        blueprint = EXAM_BLUEPRINTS.get(exam_code, {})
+    def _select_objective(
+        self,
+        exam_code: str,
+        requested_objective: Optional[str],
+        blueprint: dict | None = None,
+    ) -> str:
+        blueprint = blueprint or EXAM_BLUEPRINTS.get(exam_code, {})
         domains = blueprint.get("domains", [])
         if requested_objective:
             for domain in domains:
@@ -377,14 +443,25 @@ class QuestionGenerator:
         self,
         request: QuestionGenerationRequest,
         previously_generated: list[Question] | None = None,
+        blueprint: dict | None = None,
     ) -> Optional[Question]:
         """Full RAG pipeline: retrieve → context → generate → validate."""
-        objective = self._select_objective(request.exam_code, request.objective)
+        if blueprint is None:
+            from app.services.certifications import get_certification_blueprint
+            blueprint = await get_certification_blueprint(request.exam_code)
+        objective = self._select_objective(
+            request.exam_code, request.objective, blueprint
+        )
         difficulty = request.difficulty or random.choice(("Easy", "Medium", "Hard"))
-        question_type = self._select_question_type(request.question_type)
+        question_type = self._select_question_type(request.question_type, blueprint)
 
         query = f"{request.exam_code} {objective} {difficulty} question"
-        embedding = await self.get_embedding(query) if retriever.uses_azure_search else None
+        embedding = None
+        if retriever.uses_azure_search:
+            try:
+                embedding = await asyncio.wait_for(self.get_embedding(query), timeout=10.0)
+            except (asyncio.TimeoutError, Exception) as e:
+                logger.warning("Embedding call skipped for %s: %s", request.exam_code, e)
 
         chunks = await retriever.retrieve(
             query=query,
@@ -393,13 +470,28 @@ class QuestionGenerator:
             top_k=settings.TOP_K_RETRIEVAL,
             embedding=embedding,
         )
+
+        prior_stems = [q.question[:80] for q in (previously_generated or [])]
+
+        bp_provider = (blueprint or {}).get("provider") or ""
+        use_few_shot = request.exam_code in EXAM_BLUEPRINTS
+
         if not chunks:
-            logger.warning("Skipping generation because no RAG chunks were retrieved for %s", request.exam_code)
-            return None
+            # No RAG content available — generate from blueprint objectives only.
+            fallback_prompt = build_fallback_prompt(
+                exam_code=request.exam_code,
+                objective=objective,
+                difficulty=difficulty,
+                question_type=question_type,
+                already_generated=prior_stems or None,
+                provider=bp_provider,
+                include_few_shot=use_few_shot,
+            )
+            raw = await self._llm_generate(FALLBACK_SYSTEM_PROMPT, fallback_prompt)
+            return self._parse_question(raw, request, skip_grounding=True)
 
         context, doc_ids = retriever.build_context(chunks, max_tokens=settings.MAX_CONTEXT_TOKENS)
 
-        prior_stems = [q.question[:80] for q in (previously_generated or [])]
         prompt = build_generation_prompt(
             exam_code=request.exam_code,
             objective=objective,
@@ -408,11 +500,22 @@ class QuestionGenerator:
             context=context,
             doc_ids=doc_ids,
             already_generated=prior_stems or None,
+            provider=bp_provider,
+            include_few_shot=use_few_shot,
         )
         raw = await self._llm_generate(SYSTEM_PROMPT, prompt)
         question = self._parse_question(raw, request)
 
         if question:
+            if not validator.validate_blueprint_alignment(
+                question, request.exam_code, blueprint
+            ):
+                logger.warning(
+                    "Question objective %s is outside the %s blueprint",
+                    question.objective,
+                    request.exam_code,
+                )
+                return None
             quality_result = validator.score_quality(question)
             question.quality_score = quality_result.score
             if not quality_result.passed:
@@ -423,24 +526,40 @@ class QuestionGenerator:
 
     async def generate_batch(self, request: QuestionGenerationRequest) -> list[Question]:
         """Generate questions in parallel waves, feeding prior stems between waves."""
-        questions: list[Question] = []
-        remaining = request.count
-        wave_size = 4
+        from app.services.certifications import get_certification_blueprint
 
-        while remaining > 0 and len(questions) < request.count:
-            batch = min(wave_size, remaining)
+        blueprint = await get_certification_blueprint(request.exam_code)
+        if blueprint is None:
+            blueprint = EXAM_BLUEPRINTS.get(request.exam_code)
+        if blueprint is None:
+            raise ValueError(f"Certification {request.exam_code} is not in the catalog")
+
+        questions: list[Question] = []
+        wave_size = min(request.count, 8)
+        # Allow up to 1.5× the requested count as attempts to absorb duplicates
+        max_attempts = max(request.count + 4, int(request.count * 1.5))
+        attempts = 0
+
+        while len(questions) < request.count and attempts < max_attempts:
+            still_needed = request.count - len(questions)
+            batch = min(wave_size, still_needed, max_attempts - attempts)
             tasks = [
-                self.generate_question(request, previously_generated=questions)
+                self.generate_question(
+                    request,
+                    previously_generated=questions,
+                    blueprint=blueprint,
+                )
                 for _ in range(batch)
             ]
             results = await asyncio.gather(*tasks, return_exceptions=True)
-            errors = [result for result in results if isinstance(result, Exception)]
+            errors = [r for r in results if isinstance(r, Exception)]
             if errors:
                 logger.error("Question generation infrastructure failed: %s", errors[0])
                 raise RuntimeError(
                     "Question generation failed. Check RAG and LLM provider availability."
                 ) from errors[0]
 
+            attempts += batch
             for r in results:
                 if r is None:
                     continue
@@ -448,8 +567,14 @@ class QuestionGenerator:
                     logger.info("Duplicate detected, skipping")
                     continue
                 questions.append(r)
+                if len(questions) >= request.count:
+                    break
 
-            remaining -= batch
+        if len(questions) < request.count:
+            logger.warning(
+                "Could only generate %d/%d questions for %s after %d attempts",
+                len(questions), request.count, request.exam_code, attempts,
+            )
 
         return questions
 

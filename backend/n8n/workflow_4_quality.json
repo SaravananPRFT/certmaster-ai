@@ -21,7 +21,7 @@
     },
     {
       "parameters": {
-        "url": "http://host.docker.internal:8003/api/v1/admin/index/status",
+        "url": "http://localhost:8000/api/v1/admin/index/status",
         "method": "GET",
         "options": {
           "timeout": 15000
@@ -86,7 +86,7 @@
     },
     {
       "parameters": {
-        "url": "http://host.docker.internal:8003/api/v1/admin/content-alert",
+        "url": "http://localhost:8000/api/v1/admin/content-alert",
         "method": "POST",
         "sendHeaders": true,
         "headerParameters": {
@@ -140,7 +140,7 @@
     },
     {
       "parameters": {
-        "url": "http://host.docker.internal:8003/api/v1/admin/index-documents",
+        "url": "http://localhost:8000/api/v1/admin/index-documents",
         "method": "POST",
         "sendHeaders": true,
         "headerParameters": {
@@ -190,7 +190,7 @@
     },
     {
       "parameters": {
-        "content": "## Workflow 4 — Quality Verification (v2)\n\nRuns daily at 06:00 to verify ChromaDB has sufficient content for all exams.\n\n**Thresholds:**\n- < 50 chunks = BELOW_THRESHOLD alert\n- 0 chunks = EMPTY alert (will use hardcoded fallback)\n\n**Changes from v1:**\n- FIX: Auto re-index now targets only failing exams (was 'all' before)\n- FIX: Added result check after re-index (was missing before)\n- FIX: Added retry logic on all HTTP nodes\n- Added splitInBatches loop for per-exam targeted re-index\n\n**On alert flow:**\n1. Log warning to n8n console\n2. POST to FastAPI /admin/content-alert (saved to data/alerts.json)\n3. Extract only failing exams\n4. Re-index each failing exam one at a time\n5. Check and log result per exam\n\n**Backend must be running at:** http://localhost:8003",
+        "content": "## Workflow 4 — Quality Verification (v2)\n\nRuns daily at 06:00 to verify ChromaDB has sufficient content for all exams.\n\n**Thresholds:**\n- < 50 chunks = BELOW_THRESHOLD alert\n- 0 chunks = EMPTY alert (will use hardcoded fallback)\n\n**Changes from v1:**\n- FIX: Auto re-index now targets only failing exams (was 'all' before)\n- FIX: Added result check after re-index (was missing before)\n- FIX: Added retry logic on all HTTP nodes\n- Added splitInBatches loop for per-exam targeted re-index\n\n**On alert flow:**\n1. Log warning to n8n console\n2. POST to FastAPI /admin/content-alert (saved to data/alerts.json)\n3. Extract only failing exams\n4. Re-index each failing exam one at a time\n5. Check and log result per exam\n\n**Backend must be running at:** http://localhost:8000",
         "height": 270,
         "width": 460
       },

@@ -25,7 +25,6 @@ except ImportError as exc:
     print("Make sure you are running from the backend/ directory and dependencies are installed.")
     sys.exit(1)
 
-EXAM_CODES = ["AI-102", "AZ-104", "AZ-305", "GH-300", "AB-100", "AI-103", "AI-901"]
 CHUNK_WORDS = 512
 OVERLAP_WORDS = 50
 MIN_CHUNK_WORDS = 20
@@ -120,7 +119,14 @@ def main() -> None:
         sys.exit(1)
 
     scraped_dir = Path(args.scraped_dir)
-    exams = EXAM_CODES if args.all else [args.exam.upper()]
+    exams = (
+        sorted(path.name.upper() for path in scraped_dir.iterdir() if path.is_dir())
+        if args.all and scraped_dir.is_dir()
+        else [args.exam.upper()] if args.exam else []
+    )
+    if not exams:
+        print(f"No certification directories found under {scraped_dir}")
+        sys.exit(1)
 
     for exam in exams:
         print(f"\n=== Indexing {exam} ===")

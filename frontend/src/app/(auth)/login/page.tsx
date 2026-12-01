@@ -23,8 +23,8 @@ export default function LoginPage() {
     setLoading(true);
     setError("");
     try {
-      await login(email, password);
-      router.push("/dashboard");
+      const role = await login(email, password);
+      router.push(role === "admin" ? "/admin" : "/dashboard");
     } catch (err: unknown) {
       const status = (err as { response?: { status?: number } })?.response?.status;
       setError(status === 401 ? "Invalid email or password." : "Login failed. Please try again.");
@@ -106,7 +106,7 @@ export default function LoginPage() {
                   <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-border" /></div>
                   <div className="relative flex justify-center text-xs text-muted-foreground"><span className="bg-card px-2">or continue with</span></div>
                 </div>
-                <Button type="button" variant="outline" className="w-full gap-2 cursor-pointer" onClick={() => login("demo@perficient.com", "demo").then(() => router.push("/dashboard"))}>
+                <Button type="button" variant="outline" className="w-full gap-2 cursor-pointer" onClick={() => login("demo@perficient.com", "demo").then((role) => router.push(role === "admin" ? "/admin" : "/dashboard"))}>
                   <svg className="h-4 w-4" viewBox="0 0 24 24"><path fill="#f25022" d="M11.5 2h-9.5v9.5h9.5z"/><path fill="#7fba00" d="M13 2h9.5v9.5h-9.5z"/><path fill="#00a4ef" d="M11.5 13h-9.5v9.5h9.5z"/><path fill="#ffb900" d="M13 13h9.5v9.5h-9.5z"/></svg>
                   Continue with Microsoft
                 </Button>

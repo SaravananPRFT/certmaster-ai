@@ -1,7 +1,7 @@
 "use client";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
-import { EXAM_BLUEPRINTS, ExamMode, Difficulty, QuestionType } from "@/types/exam";
+import { ExamBlueprint, ExamMode, Difficulty, QuestionType } from "@/types/exam";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { Progress } from "@/components/ui/progress";
 import { Clock, Target, BookOpen, Zap, Play, ChevronRight, Lock } from "lucide-react";
 import Link from "next/link";
 import { useAuth } from "@/lib/auth";
+import { examApi } from "@/lib/api";
 
 const QUESTION_TYPES: Array<{ value: QuestionType; label: string }> = [
   { value: "MultipleChoiceSingle", label: "Multiple Choice (Single)" },
@@ -31,7 +32,9 @@ export default function ExamDetailPage() {
   const examCode = String(params.examCode);
   const initialMode = (searchParams.get("mode") || "practice") as ExamMode;
 
-  const blueprint = EXAM_BLUEPRINTS[examCode];
+  const [blueprint, setBlueprint] = useState<ExamBlueprint | null>(null);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [mode, setMode] = useState<ExamMode>(initialMode);
   const [questionCount, setQuestionCount] = useState(20);
   const [difficulty, setDifficulty] = useState<Difficulty | "Mixed">("Mixed");
@@ -39,14 +42,38 @@ export default function ExamDetailPage() {
   const [selectedType, setSelectedType] = useState<QuestionType | "Mixed">("Mixed");
   const { isGuest } = useAuth();
 
+  useEffect(() => {
+    let active = true;
+    examApi.getBlueprint(examCode).then((result) => {
+      if (active) setBlueprint(result);
+    }).catch((error: unknown) => {
+      console.error(`[ExamSetup] Failed to load blueprint ${examCode}:`, error);
+      if (active) setCatalogError("Could not load this certification blueprint.");
+    }).finally(() => {
+      if (active) setCatalogLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [examCode]);
+
+  if (catalogLoading) {
+    return <div className="p-8 text-center text-muted-foreground">Loading certification blueprint...</div>;
+  }
+
   if (!blueprint) {
     return (
       <div className="max-w-2xl mx-auto px-4 py-16 text-center">
-        <h1 className="text-2xl font-bold mb-4">Exam Not Found</h1>
+        <h1 className="text-2xl font-bold mb-4">{catalogError || "Exam Not Found"}</h1>
         <Link href="/exams"><Button variant="outline">← Back to Exams</Button></Link>
       </div>
     );
   }
+
+  const questionCountOptions = [10, 20, 30, 40, 50, 60].filter(n => n <= blueprint.totalQuestions);
+  const availableTypes = blueprint.allowedQuestionTypes
+    ? QUESTION_TYPES.filter(t => blueprint.allowedQuestionTypes!.includes(t.value))
+    : QUESTION_TYPES;
 
   const handleStart = () => {
     const effectiveCount = isGuest ? 5 : questionCount;
@@ -120,7 +147,7 @@ export default function ExamDetailPage() {
                   <Select value={String(questionCount)} onValueChange={(v) => setQuestionCount(Number(v))}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      {[10, 20, 30, 40, 50].map((n) => (
+                      {questionCountOptions.map((n) => (
                         <SelectItem key={n} value={String(n)}>{n} questions</SelectItem>
                       ))}
                     </SelectContent>
@@ -157,7 +184,7 @@ export default function ExamDetailPage() {
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="Mixed">Mixed Types</SelectItem>
-                    {QUESTION_TYPES.map((t) => (
+                    {availableTypes.map((t) => (
                       <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
                     ))}
                   </SelectContent>

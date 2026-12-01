@@ -19,6 +19,7 @@ async def get_progress(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    exam_code = exam_code.upper()
     result = await db.execute(
         select(ExamSessionRow).where(
             ExamSessionRow.user_id == user.id,

@@ -1,6 +1,7 @@
 """
 CertMasterAI — FastAPI Backend Entry Point
 """
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
@@ -29,8 +30,17 @@ async def lifespan(app: FastAPI):
         logger.info("Azure AI Search index verified")
     except Exception as e:
         logger.warning("Could not verify index (non-fatal in dev): %s", e)
-    yield
-    logger.info("Shutting down CertMasterAI API")
+    from app.services.certifications import resume_incomplete_certification_lifecycles
+    app.state.certification_lifecycle_tasks = await resume_incomplete_certification_lifecycles()
+    try:
+        yield
+    finally:
+        tasks = app.state.certification_lifecycle_tasks
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        logger.info("Shutting down CertMasterAI API")
 
 
 app = FastAPI(

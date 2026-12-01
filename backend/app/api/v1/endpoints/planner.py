@@ -3,7 +3,8 @@ import json
 import logging
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
-from app.services.generation.generator import generator, EXAM_BLUEPRINTS
+from app.services.generation.generator import generator
+from app.services.certifications import get_certification_blueprint
 from app.core.config import settings
 from app.core.deps import get_current_user
 from app.models.db_models import User
@@ -70,7 +71,7 @@ async def _llm_generate_large(system: str, user: str) -> str:
 
 @router.post("/generate")
 async def generate_study_plan(req: StudyPlanRequest, user: User = Depends(get_current_user)):
-    blueprint = EXAM_BLUEPRINTS.get(req.exam_code)
+    blueprint = await get_certification_blueprint(req.exam_code)
     if not blueprint:
         raise HTTPException(status_code=404, detail=f"Exam {req.exam_code} not found")
 

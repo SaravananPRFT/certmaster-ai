@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     ANTHROPIC_API_KEY: str = ""
     ANTHROPIC_MODEL: str = "claude-sonnet-4-6"
 
+    # Ollama (local fallback — no API key required)
+    OLLAMA_BASE_URL: str = ""
+    OLLAMA_MODEL: str = "llama3"
+
     # Portkey gateway (routes to Claude via AWS Bedrock)
     AI_PROVIDER: str = ""
     PORTKEY_BASE_URL: str = ""

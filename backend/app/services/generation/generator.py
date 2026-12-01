@@ -182,6 +182,7 @@ class QuestionGenerator:
     def __init__(self):
         self._openai_client: Optional[AsyncAzureOpenAI] = None
         self._portkey_client: Optional[AsyncOpenAI] = None
+        self._ollama_client: Optional[AsyncOpenAI] = None
         self._anthropic_client: Optional[anthropic.AsyncAnthropic] = None
         self._embedding_cache: OrderedDict[str, tuple[float, list[float]]] = OrderedDict()
         self._embedding_tasks: dict[str, asyncio.Task[Optional[list[float]]]] = {}
@@ -191,6 +192,7 @@ class QuestionGenerator:
         self._portkey_dead = False
         self._azure_dead = False
         self._anthropic_dead = False
+        self._ollama_dead = False
 
     def _get_openai_client(self) -> AsyncAzureOpenAI:
         if not self._openai_client:
@@ -220,6 +222,16 @@ class QuestionGenerator:
                 timeout=60.0,
             )
         return self._anthropic_client
+
+    def _get_ollama_client(self) -> AsyncOpenAI:
+        if not self._ollama_client:
+            # Ollama exposes an OpenAI-compatible API; api_key is ignored but required by the SDK.
+            self._ollama_client = AsyncOpenAI(
+                base_url=f"{settings.OLLAMA_BASE_URL.rstrip('/')}/v1",
+                api_key="ollama",
+                timeout=120.0,
+            )
+        return self._ollama_client
 
     async def get_embedding(self, text: str) -> Optional[list[float]]:
         if not settings.AZURE_OPENAI_KEY or not settings.AZURE_OPENAI_ENDPOINT:
@@ -296,6 +308,16 @@ class QuestionGenerator:
         )
         return resp.content[0].text
 
+    async def generate_with_ollama(self, system: str, user: str) -> str:
+        client = self._get_ollama_client()
+        resp = await client.chat.completions.create(
+            model=settings.OLLAMA_MODEL,
+            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+            temperature=0.7,
+            max_tokens=8192,
+        )
+        return resp.choices[0].message.content or "{}"
+
     @staticmethod
     def _is_auth_error(exc: Exception) -> bool:
         """Return True for 401/403 responses — permanent auth failures, not transient."""
@@ -333,6 +355,13 @@ class QuestionGenerator:
                     self._anthropic_dead = True
                 else:
                     logger.warning("Anthropic generation failed: %s", e)
+
+        if settings.OLLAMA_BASE_URL and not self._ollama_dead:
+            try:
+                return await self.generate_with_ollama(system, user)
+            except Exception as e:
+                logger.warning("Ollama generation failed: %s", e)
+                self._ollama_dead = True
 
         raise RuntimeError("Question generation failed because all configured LLM providers were unavailable")
 
